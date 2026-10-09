@@ -104,10 +104,13 @@ ApplicationWindow {
                 assert title.property("font").family() == "Microsoft YaHei UI"
                 editor = find("messageEditorScrollView")
                 preview = find("messagePreviewPane")
-                assert editor.width() / (editor.width() + preview.width()) == pytest.approx(0.53, abs=0.005)
+                recipient_panel = find("messageRecipientsPanel")
+                preview_panel = find("messagePreviewPanel")
+                assert recipient_panel.property("docked") and recipient_panel.width() == 228
+                assert not preview_panel.property("expanded")
+                assert find("messageContentEditor").width() <= 760
                 mode = find("messageSearchMode")
                 assert mode.property("text") == "\u7cbe\u786e\u641c\u7d22"
-                assert mode.mapToScene(QPointF(mode.width(), 0)).x() == pytest.approx(window.width() - 24, abs=1)
                 backend.message.fuzzySearchEnabled = True
                 QTest.qWait(40)
                 assert mode.property("text") == "\u6a21\u7cca\u641c\u7d22\uff08\u53d6\u9996\u4e2a\u7ed3\u679c\uff09"
@@ -117,37 +120,26 @@ ApplicationWindow {
                 assert find("messagePreviewText").property("text") == "Alice, hello"
                 assert find("messagePreviewTarget").property("text") == "Alice"
                 assert find("messagePreviewToolbar", required=False) is None
-                for name in ("messageRecipientsInput", "messageTemplateInput"):
-                    field = find(name)
-                    assert field.property("font").pixelSize() == 14
-                    assert field.property("font").family() == "Microsoft YaHei UI"
-                assert find("messageRecipientsSurface").property("color").alpha() == 255
-                assert find("messageTemplateSurface").property("color").alpha() == 255
+                click("messagePreviewToggleButton")
+                assert preview_panel.property("docked") and preview_panel.width() == 336
                 for width, height in [(1104, 780), (744, 600), (800, 600), (640, 480)]:
                     window.setWidth(width)
                     window.setHeight(height)
                     QTest.qWait(80)
-                    body = find("messageBodyScrollView")
-                    if width < 744:
-                        assert body.property("contentWidth") > body.width(), "Narrow workspace must scroll, not shrink"
-                    else:
-                        assert body.property("contentWidth") <= body.width(), "Both panes must fit at the supported minimum size"
                     assert title.property("font").pixelSize() == 20
                     assert find("messageTemplateInput").property("font").pixelSize() == 14
-                    assert editor.width() >= 350 and preview.width() >= 300
-                    horizontal = find("messageBodyHorizontalScrollBar")
-                    assert window.grabWindow().save(str(capture_dir / f"message-{width}-left.png"))
-                    horizontal.setProperty("position", 1 - horizontal.property("size"))
-                    QTest.qWait(80)
-                    preview_point = preview.mapToScene(QPointF(preview.width(), 0))
-                    assert preview_point.x() <= window.width() + 1
+                    assert find("messageBodyScrollView").property("contentWidth") == width
+                    if width < 1000:
+                        assert preview_panel.property("floating")
+                        assert preview_panel.property("popupVisible")
+                    else:
+                        assert preview_panel.property("docked")
                     assert not window.grabWindow().isNull()
-                    assert window.grabWindow().save(str(capture_dir / f"message-{width}-right.png"))
+                    assert window.grabWindow().save(str(capture_dir / f"message-{width}-panel.png"))
+                invoke(preview_panel, "closePanel")
                 backend.settings.isDark = True
                 QTest.qWait(60)
-                assert find("messageRecipientsSurface").property("color").alpha() == 255
                 assert find("messageTemplateSurface").property("color").alpha() == 255
-                assert window.grabWindow().save(str(capture_dir / "message-dark-640.png"))
 
             elif scenario == "editors":
                 recipients = find("messageRecipientsInput")
@@ -181,7 +173,7 @@ ApplicationWindow {
                 assert template_bar.property("position") > 0
 
             elif scenario == "scrollbars":
-                for name in ("messageBodyHorizontalScrollBar", "messageEditorScrollBar",
+                for name in ("messageEditorScrollBar",
                              "messageRecipientsScrollBar", "messageTemplateScrollBar", "messagePreviewScrollBar"):
                     bar = find(name)
                     assert not bar.property("visible"), f"Non-overflowing scrollbar leaves a dot: {name}"
@@ -212,17 +204,10 @@ ApplicationWindow {
                 window.setWidth(640)
                 window.setHeight(480)
                 QTest.qWait(80)
-                horizontal = find("messageBodyHorizontalScrollBar")
                 body = find("messageBodyScrollView")
-                assert horizontal.property("visible")
-                assert horizontal.width() == pytest.approx(body.width(), abs=1)
-                bar_bottom = horizontal.mapToScene(QPointF(0, horizontal.height())).y()
-                body_bottom = body.mapToScene(QPointF(0, body.height())).y()
-                assert bar_bottom == pytest.approx(body_bottom, abs=1)
-                editor_bar = find("messageEditorScrollBar")
-                count = find("messageRecipientCount")
-                if editor_bar.property("visible"):
-                    assert count.mapToScene(QPointF(count.width(), 0)).x() <= editor_bar.mapToScene(QPointF(0, 0)).x(), "Page scrollbar must not cover the recipient count"
+                assert body.property("contentWidth") == body.width()
+                assert not find("messageRecipientsPanel").property("docked")
+                assert find("messageEditorScrollView").width() == body.width()
 
             elif scenario == "context_menu":
                 for name in ("messageRecipientsInput", "messageTemplateInput"):
@@ -272,6 +257,7 @@ ApplicationWindow {
                 assert "TXT" in metadata.property("text"), metadata.property("text")
                 assert "2.0 KB" in metadata.property("text")
                 assert find("messageAttachmentName-0").property("text") == "course.txt"
+                click("messagePreviewToggleButton")
                 assert find("previewAttachment-0").property("visible")
                 with patch("app.controllers.QDesktopServices.openUrl", return_value=True) as opened:
                     click("previewAttachment-0")

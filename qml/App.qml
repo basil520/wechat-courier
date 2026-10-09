@@ -71,16 +71,19 @@ Rectangle {
                 Rectangle { anchors.right: parent.right; width: 1; height: parent.height; color: WxTheme.clBorder }
                 ColumnLayout {
                     anchors.fill: parent
-                    anchors.margins: root.sidebarCollapsed ? 10 : 12
-                    spacing: 6
+                    anchors.leftMargin: root.sidebarCollapsed ? 10 : 12
+                    anchors.rightMargin: root.sidebarCollapsed ? 10 : 12
+                    anchors.topMargin: 24
+                    anchors.bottomMargin: 12
+                    spacing: 12
                     RowLayout {
                         Layout.fillWidth: true
-                        Layout.bottomMargin: 12
+                        Layout.bottomMargin: 24
                         Text { visible: !root.sidebarCollapsed; text: "工作区"; font.family: WxTheme.fontFamily; font.pixelSize: 12; color: WxTheme.clTextSecondary; Layout.fillWidth: true; leftPadding: 12 }
                         WxButton {
                             objectName: "sidebarCollapseButton"
                             Layout.preferredWidth: root.sidebarCollapsed ? 44 : 36
-                            Layout.preferredHeight: 42
+                            Layout.preferredHeight: 36
                             Accessible.name: root.sidebarCollapsed ? "展开侧栏" : "折叠侧栏"
                             quiet: true; iconName: "panel_left"
                             iconSize: 18
@@ -97,22 +100,23 @@ Rectangle {
                             objectName: index === 0 ? "messageWorkspaceTab" : index === 1 ? "friendWorkspaceTab" : "contactWorkspaceTab"
                             Accessible.name: root.appBackend && root.appBackend.task.acceptanceEnabled ? objectName : modelData
                             Layout.fillWidth: true
-                            Layout.preferredHeight: 42
+                            Layout.preferredHeight: 40
                             leftPadding: root.sidebarCollapsed ? 0 : 12
                             rightPadding: leftPadding
                             quiet: true
+                            focusPolicy: Qt.TabFocus
                             tooltipText: root.sidebarCollapsed ? modelData : ""
                             onClicked: root.workspaceIndex = index
                             contentItem: RowLayout {
                                 spacing: 10
-                                WxIcon { iconSource: "../icons/" + (navButton.index === 0 ? "send" : navButton.index === 1 ? "user_plus" : "users") + ".svg"; iconSize: 18; iconColor: root.workspaceIndex === navButton.index ? WxTheme.clAccentText : WxTheme.clTextSecondary; hoverScale: false; Layout.alignment: Qt.AlignCenter }
-                                Text { visible: !root.sidebarCollapsed; text: navButton.modelData; color: root.workspaceIndex === navButton.index ? WxTheme.clAccentText : WxTheme.clTextSecondary; font.family: WxTheme.fontFamily; font.pixelSize: 14; font.bold: root.workspaceIndex === navButton.index; Layout.fillWidth: true; elide: Text.ElideRight }
+                                WxIcon { iconSource: "../icons/" + (navButton.index === 0 ? "messages_square" : navButton.index === 1 ? "user_round_plus" : "contact_round") + ".svg"; iconSize: 18; iconColor: root.workspaceIndex === navButton.index ? WxTheme.clAccentText : WxTheme.clTextSecondary; hoverScale: false; Layout.alignment: Qt.AlignCenter }
+                                Text { visible: !root.sidebarCollapsed; text: navButton.modelData; color: root.workspaceIndex === navButton.index ? WxTheme.clTextPrimary : WxTheme.clTextSecondary; font.family: WxTheme.fontFamily; font.pixelSize: 14; font.bold: root.workspaceIndex === navButton.index; Layout.fillWidth: true; elide: Text.ElideRight }
                             }
                             background: Rectangle {
-                                radius: 6
+                                radius: 4
                                 color: root.workspaceIndex === navButton.index ? WxTheme.clBgSelected : navButton.hovered ? WxTheme.clBgHover : "transparent"
                                 border.width: navButton.visualFocus ? 1 : 0; border.color: WxTheme.clBorderFocus
-                                Rectangle { visible: root.workspaceIndex === navButton.index; width: 3; height: 16; radius: 1; anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter; color: WxTheme.clPrimary }
+                                Rectangle { visible: root.workspaceIndex === navButton.index; width: 2; height: parent.height - 4; radius: 1; anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter; color: WxTheme.clPrimary }
                             }
                         }
                     }
@@ -120,7 +124,7 @@ Rectangle {
                     WxButton {
                         objectName: "sidebarThemeButton"
                         Layout.fillWidth: true; quiet: true
-                        Layout.preferredHeight: 42
+                        Layout.preferredHeight: 40
                         iconSize: 18
                         textAlignment: Text.AlignLeft
                         leftPadding: root.sidebarCollapsed ? 0 : 12
@@ -134,7 +138,7 @@ Rectangle {
                         objectName: "sidebarSettingsButton"
                         Accessible.name: "参数设置"
                         Layout.fillWidth: true; quiet: true; iconName: "settings"
-                        Layout.preferredHeight: 42
+                        Layout.preferredHeight: 40
                         iconSize: 18
                         textAlignment: Text.AlignLeft
                         leftPadding: root.sidebarCollapsed ? 0 : 12
@@ -143,13 +147,6 @@ Rectangle {
                         tooltipText: root.sidebarCollapsed ? "参数设置" : ""
                         onClicked: root.openSettings(root.interactionLocked ? 3 : root.workspaceIndex === 1 ? 1 : 0)
                     }
-                    Rectangle { Layout.fillWidth: true; height: 1; color: WxTheme.clBorder; Layout.topMargin: 10 }
-                    RowLayout {
-                        Layout.topMargin: 8
-                        Layout.alignment: Qt.AlignHCenter
-                        Image { source: "../assets/fuge-logo-64.png"; sourceSize.width: 20; sourceSize.height: 20; Layout.preferredWidth: 18; Layout.preferredHeight: 18; fillMode: Image.PreserveAspectFit }
-                        Text { visible: !root.sidebarCollapsed; text: "福格微信助手"; font.family: WxTheme.fontFamily; font.pixelSize: 12; color: WxTheme.clTextHint }
-                    }
                 }
             }
             Rectangle {
@@ -157,11 +154,11 @@ Rectangle {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 Layout.minimumWidth: 0
-                color: WxTheme.clBgWindow
+                color: WxTheme.clBgPrimary
                 StackLayout {
                     anchors.fill: parent
                     currentIndex: root.workspaceIndex
-                    MessageWorkspace { appBackend: root.appBackend }
+                    MessageWorkspace { appBackend: root.appBackend; onRequestSettings: root.openSettings(root.interactionLocked ? 3 : 0) }
                     FriendWorkspace { appBackend: root.appBackend }
                     ContactWorkspace { appBackend: root.appBackend }
                 }

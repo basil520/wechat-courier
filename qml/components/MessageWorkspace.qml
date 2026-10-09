@@ -19,6 +19,14 @@ Item {
         ? messageBackend.attachmentPreviews : []
     property bool monitorDismissed: false
     readonly property bool monitorVisible: root.ownsTask && !root.monitorDismissed
+    signal requestSettings()
+    Keys.onEscapePressed: function(event) {
+        var panel = recipientPane.topFloatingPanel()
+        if (panel) {
+            panel.closePanel()
+            event.accepted = true
+        }
+    }
 
     function dismissMonitor() {
         root.monitorDismissed = true
@@ -62,6 +70,19 @@ Item {
                 eyebrow: "工作区 / 消息"
                 title: "消息群发"
                 titleObjectName: "messagePageTitle"
+                WxButton {
+                    id: recipientsToggle
+                    objectName: "messageRecipientsToggleButton"
+                    iconName: "users"; quiet: true
+                    text: "收件人 " + (root.messageBackend ? root.messageBackend.recipientCount : 0) + " 人"
+                    onClicked: recipientPane.toggle(recipientsToggle)
+                }
+                WxButton {
+                    id: previewToggle
+                    objectName: "messagePreviewToggleButton"
+                    iconName: "panel_left"; quiet: true; text: "预览"
+                    onClicked: previewPane.toggle(previewToggle)
+                }
                 Text {
                     objectName: "messageSearchMode"
                     text: root.messageBackend && root.messageBackend.fuzzySearchEnabled
@@ -70,63 +91,41 @@ Item {
                     font.family: WxTheme.fontFamily
                     font.pixelSize: WxTheme.fontSizeSmall
                 }
+                WxButton {
+                    objectName: "messageSettingsButton"
+                    iconName: "settings"; quiet: true
+                    tooltipText: "消息参数"
+                    onClicked: root.requestSettings()
+                }
             }
 
-            ScrollView {
+            Item {
                 id: bodyScroll
                 objectName: "messageBodyScrollView"
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                clip: true
-                // Both panes fit beside the expanded sidebar at 960px.
-                contentWidth: Math.max(744, availableWidth)
-                contentHeight: availableHeight
-                ScrollBar.horizontal: WxScrollBar {
-                    objectName: "messageBodyHorizontalScrollBar"
-                    parent: bodyScroll
-                    x: bodyScroll.leftPadding
-                    y: bodyScroll.height - height
-                    width: bodyScroll.availableWidth
-                    policy: ScrollBar.AsNeeded
-                    visible: size < 1
-                }
-                ScrollBar.vertical.policy: ScrollBar.AlwaysOff
-
+                property real contentWidth: width
                 RowLayout {
-                    id: columns
-                    x: 24
-                    width: bodyScroll.contentWidth - 48
-                    height: Math.max(1, bodyScroll.availableHeight - 22)
-                    spacing: 24
-
-                    ScrollView {
-                        id: editorScroll
-                        objectName: "messageEditorScrollView"
-                        Layout.fillWidth: true
+                    anchors.fill: parent
+                    spacing: 0
+                    WxDockPanel {
+                        id: recipientPane
+                        objectName: "messageRecipientsPanel"
+                        workspaceItem: bodyScroll
+                        workspaceWidth: root.width
+                        dockWidth: 228
+                        floatingWidth: 310
+                        initialFocusItem: recipients
+                        triggerItem: recipientsToggle
+                        peerPanels: [previewPane]
+                        Layout.preferredWidth: implicitWidth
                         Layout.fillHeight: true
-                        Layout.preferredWidth: (columns.width - columns.spacing) * 0.53
-                        Layout.minimumWidth: 0
-                        clip: true
-                        rightPadding: 12
-                        contentWidth: availableWidth
-                        ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
-                        ScrollBar.vertical: WxScrollBar {
-                            objectName: "messageEditorScrollBar"
-                            parent: editorScroll
-                            x: editorScroll.mirrored ? 0 : editorScroll.width - width
-                            y: editorScroll.topPadding
-                            height: editorScroll.availableHeight
-                            policy: ScrollBar.AsNeeded
-                            visible: size < 1
-                        }
-
-                        ColumnLayout {
-                            width: editorScroll.availableWidth
-                            spacing: 20
-                            enabled: !root.interactionLocked
-
+                        Rectangle {
+                            anchors.fill: parent
+                            color: WxTheme.clBgWindow
                             ColumnLayout {
-                                Layout.fillWidth: true
+                                anchors.fill: parent
+                                anchors.margins: 16
                                 spacing: 7
                                 RowLayout {
                                     Layout.fillWidth: true
@@ -135,7 +134,7 @@ Item {
                                         text: "接收好友"
                                         color: WxTheme.clTextPrimary
                                         font.family: WxTheme.fontFamily
-                                        font.pixelSize: WxTheme.fontSizeNormal
+                                        font.pixelSize: WxTheme.fontSizeSmall
                                         font.weight: Font.DemiBold
                                     }
                                     Item { Layout.fillWidth: true }
@@ -146,11 +145,13 @@ Item {
                                         font.family: WxTheme.fontFamily
                                         font.pixelSize: WxTheme.fontSizeSmall
                                     }
+                                    WxButton { objectName: "messageRecipientsCloseButton"; iconName: "close"; quiet: true; tooltipText: "收起收件人"; onClicked: recipientPane.closePanel() }
                                 }
                                 ScrollView {
                                     id: recipientsScroll
+                                    enabled: !root.interactionLocked
                                     Layout.fillWidth: true
-                                    Layout.preferredHeight: 128
+                                    Layout.fillHeight: true
                                     contentWidth: availableWidth
                                     clip: true
                                     ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
@@ -165,8 +166,8 @@ Item {
                                     }
                                     background: Rectangle {
                                         objectName: "messageRecipientsSurface"
-                                        color: WxTheme.clBgPrimary
-                                        border.color: recipients.activeFocus ? WxTheme.clBorderFocus : WxTheme.clBorderStrong
+                                        color: WxTheme.clBgWindow
+                                        border.width: 0
                                         radius: WxTheme.radiusMedium
                                     }
                                     WxTextArea {
@@ -174,9 +175,10 @@ Item {
                                         objectName: "messageRecipientsInput"
                                         Accessible.name: root.taskBackend && root.taskBackend.acceptanceEnabled
                                             ? "messageRecipientsInput" : "接收人"
+                                        leftPadding: 0
                                         rightPadding: 24
-                                        topPadding: 10
-                                        bottomPadding: 10
+                                        topPadding: 12
+                                        bottomPadding: 12
                                         placeholderText: "每行一个微信好友备注或微信名"
                                         text: root.messageBackend ? root.messageBackend.recipientsText : ""
                                         readOnly: root.interactionLocked
@@ -189,7 +191,32 @@ Item {
                                     }
                                 }
                             }
-
+                        }
+                    }
+                    ScrollView {
+                        id: editorScroll
+                        objectName: "messageEditorScrollView"
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        Layout.minimumWidth: 0
+                        clip: true
+                        contentWidth: availableWidth
+                        ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+                        ScrollBar.vertical: WxScrollBar {
+                            objectName: "messageEditorScrollBar"
+                            policy: ScrollBar.AsNeeded
+                        }
+                        Item {
+                            width: editorScroll.availableWidth
+                            implicitHeight: contentEditor.implicitHeight + 48
+                            ColumnLayout {
+                                id: contentEditor
+                                objectName: "messageContentEditor"
+                                x: Math.round((parent.width - width) / 2)
+                                y: 24
+                                width: Math.min(760, Math.max(1, parent.width - (root.width < 1000 ? 48 : 56)))
+                                spacing: root.height <= 720 ? 16 : 24
+                                enabled: !root.interactionLocked
                             ColumnLayout {
                                 Layout.fillWidth: true
                                 spacing: 7
@@ -222,7 +249,7 @@ Item {
                                 ScrollView {
                                     id: templateScroll
                                     Layout.fillWidth: true
-                                    Layout.preferredHeight: 156
+                                    Layout.preferredHeight: root.height <= 720 ? 190 : 300
                                     contentWidth: availableWidth
                                     clip: true
                                     ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
@@ -237,7 +264,7 @@ Item {
                                     }
                                     background: Rectangle {
                                         objectName: "messageTemplateSurface"
-                                        color: WxTheme.clBgPrimary
+                                        color: template.activeFocus ? WxTheme.clBgPrimary : WxTheme.clBgSecondary
                                         border.color: template.activeFocus ? WxTheme.clBorderFocus : WxTheme.clBorderStrong
                                         radius: WxTheme.radiusMedium
                                     }
@@ -246,9 +273,10 @@ Item {
                                         objectName: "messageTemplateInput"
                                         Accessible.name: root.taskBackend && root.taskBackend.acceptanceEnabled
                                             ? "messageTemplateInput" : "消息内容"
+                                        leftPadding: 18
                                         rightPadding: 24
-                                        topPadding: 10
-                                        bottomPadding: 10
+                                        topPadding: 18
+                                        bottomPadding: 18
                                         placeholderText: "输入要发送的消息内容"
                                         text: root.messageBackend ? root.messageBackend.templateText : ""
                                         readOnly: root.interactionLocked
@@ -297,16 +325,15 @@ Item {
                                     visible: count > 0
                                     model: root.messageBackend ? root.messageBackend.filePaths : []
                                     interactive: false
-                                    spacing: 7
+                                    spacing: 0
                                     delegate: Rectangle {
                                         required property string modelData
                                         required property int index
                                         readonly property var attachment: root.attachmentPreviews[index] || ({})
                                         width: attachmentList.width
-                                        height: 56
-                                        radius: WxTheme.radiusMedium
-                                        color: WxTheme.clBgPrimary
-                                        border.color: WxTheme.clSurfaceBorder
+                                        height: 70
+                                        color: "transparent"
+                                        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: WxTheme.clBorder }
                                         RowLayout {
                                             anchors.fill: parent
                                             anchors.leftMargin: 10
@@ -317,11 +344,33 @@ Item {
                                                 Layout.preferredHeight: 34
                                                 color: WxTheme.clBgSecondary
                                                 radius: WxTheme.radiusSmall
+                                                Image {
+                                                    id: fileThumbnail
+                                                    objectName: "messageAttachmentThumbnail-" + index
+                                                    anchors.fill: parent
+                                                    source: attachment.isImage ? attachment.url || "" : ""
+                                                    sourceSize.width: 64
+                                                    sourceSize.height: 64
+                                                    autoTransform: true
+                                                    fillMode: Image.PreserveAspectFit
+                                                    visible: !!attachment.isImage && status !== Image.Error
+                                                }
                                                 WxIcon {
+                                                    visible: !attachment.isImage || fileThumbnail.status === Image.Error
                                                     anchors.centerIn: parent
                                                     iconSource: "../icons/file.svg"
                                                     iconColor: WxTheme.clTextSecondary
                                                     iconSize: 20
+                                                }
+                                                MouseArea {
+                                                    anchors.fill: parent
+                                                    onClicked: {
+                                                        if (attachment.isImage && fileThumbnail.status !== Image.Error) {
+                                                            imageViewer.sourceUrl = attachment.url
+                                                            imageViewer.fileName = attachment.name || ""
+                                                            imageViewer.open()
+                                                        } else if (root.messageBackend) root.messageBackend.openAttachment(index)
+                                                    }
                                                 }
                                             }
                                             ColumnLayout {
@@ -367,14 +416,15 @@ Item {
 
                                 Rectangle {
                                     Layout.fillWidth: true
-                                    Layout.preferredHeight: 54
+                                    Layout.preferredHeight: 36
                                     color: dropMouse.containsMouse || attachmentDrop.containsDrag
                                         ? WxTheme.clBgSelected : WxTheme.clBgPrimary
-                                    border.color: dropMouse.containsMouse || attachmentDrop.containsDrag
-                                        ? WxTheme.clPrimary : WxTheme.clBorderStrong
+                                    border.width: 0
                                     radius: WxTheme.radiusMedium
                                     RowLayout {
-                                        anchors.centerIn: parent
+                                        anchors.left: parent.left
+                                        anchors.leftMargin: 4
+                                        anchors.verticalCenter: parent.verticalCenter
                                         spacing: 7
                                         WxIcon {
                                             iconSource: "../icons/folder_open.svg"
@@ -409,19 +459,27 @@ Item {
                                     }
                                 }
                             }
-                            Item { Layout.preferredHeight: 2 }
+                            }
                         }
                     }
-
+                    WxDockPanel {
+                        id: previewPane
+                        objectName: "messagePreviewPanel"
+                        workspaceItem: bodyScroll
+                        workspaceWidth: root.width
+                        dockWidth: 336
+                        floatingWidth: 420
+                        side: "right"
+                        defaultOpenWhenWide: false
+                        triggerItem: previewToggle
+                        peerPanels: [recipientPane]
+                        Layout.preferredWidth: implicitWidth
+                        Layout.fillHeight: true
                     Rectangle {
                         objectName: "messagePreviewPane"
-                        Layout.fillWidth: true
-                        Layout.fillHeight: true
-                        Layout.preferredWidth: (columns.width - columns.spacing) * 0.47
-                        Layout.minimumWidth: 0
+                        anchors.fill: parent
                         color: WxTheme.clBgPrimary
-                        border.color: WxTheme.clSurfaceBorder
-                        radius: WxTheme.radiusLarge
+                        border.width: 0
                         clip: true
 
                         ColumnLayout {
@@ -447,6 +505,7 @@ Item {
                                     font.family: WxTheme.fontFamily
                                     font.pixelSize: WxTheme.fontSizeSmall
                                 }
+                                WxButton { objectName: "messagePreviewCloseButton"; iconName: "close"; quiet: true; tooltipText: "关闭预览"; onClicked: previewPane.closePanel() }
                             }
                             Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: WxTheme.clSurfaceBorder }
                             RowLayout {
@@ -455,13 +514,11 @@ Item {
                                 Layout.leftMargin: 16
                                 Layout.rightMargin: 16
                                 spacing: 10
-                                Image {
+                                Rectangle {
                                     objectName: "defaultBrandAvatar"
-                                    Layout.preferredWidth: 36
-                                    Layout.preferredHeight: 36
-                                    source: "../../assets/fuge-logo-64.png"
-                                    fillMode: Image.PreserveAspectFit
-                                    smooth: true
+                                    Layout.preferredWidth: 36; Layout.preferredHeight: 36
+                                    radius: 4; color: WxTheme.clBgSelected
+                                    Text { anchors.centerIn: parent; text: root.messageBackend && root.messageBackend.previewTarget ? root.messageBackend.previewTarget.slice(0, 1) : ""; color: WxTheme.clTextSecondary; font.family: WxTheme.fontFamily; font.pixelSize: 14 }
                                 }
                                 ColumnLayout {
                                     Layout.fillWidth: true
@@ -543,14 +600,13 @@ Item {
                                                     font.pixelSize: WxTheme.fontSizeNormal
                                                 }
                                             }
-                                            Image {
+                                            Rectangle {
                                                 anchors.top: parent.top
-                                                anchors.left: bubble.right
-                                                anchors.leftMargin: 8
-                                                width: 29
-                                                height: 29
-                                                source: "../../assets/fuge-logo-64.png"
-                                                fillMode: Image.PreserveAspectFit
+                                                anchors.right: parent.right
+                                                anchors.rightMargin: 12
+                                                width: 29; height: 29; radius: 4
+                                                color: WxTheme.clBgSelected
+                                                Text { anchors.centerIn: parent; text: "我"; color: WxTheme.clTextSecondary; font.family: WxTheme.fontFamily; font.pixelSize: 12 }
                                             }
                                         }
                                         Repeater {
@@ -578,15 +634,14 @@ Item {
                                                         if (root.messageBackend) root.messageBackend.openAttachment(fileIndex)
                                                     }
                                                 }
-                                                Image {
-                                                    anchors.top: parent.top
-                                                    anchors.left: filePreview.right
-                                                    anchors.leftMargin: 8
-                                                    width: 29
-                                                    height: 29
-                                                    source: "../../assets/fuge-logo-64.png"
-                                                    fillMode: Image.PreserveAspectFit
-                                                }
+                                                Rectangle {
+                                                anchors.top: parent.top
+                                                anchors.right: parent.right
+                                                anchors.rightMargin: 12
+                                                width: 29; height: 29; radius: 4
+                                                color: WxTheme.clBgSelected
+                                                Text { anchors.centerIn: parent; text: "我"; color: WxTheme.clTextSecondary; font.family: WxTheme.fontFamily; font.pixelSize: 12 }
+                                            }
                                             }
                                         }
                                         Item {
@@ -630,13 +685,14 @@ Item {
                             }
                         }
                     }
+                    }
                 }
             }
 
             Rectangle {
                 Layout.fillWidth: true
-                Layout.preferredHeight: Math.max(70, footerSummary.implicitHeight + 24)
-                color: WxTheme.clBgPrimary
+                Layout.preferredHeight: Math.max(root.height <= 720 ? 56 : 64, footerSummary.implicitHeight + 16)
+                color: WxTheme.clBgWindow
                 Rectangle { anchors.top: parent.top; width: parent.width; height: 1; color: WxTheme.clSurfaceBorder }
                 RowLayout {
                     anchors.fill: parent

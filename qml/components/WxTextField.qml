@@ -17,7 +17,7 @@ TextField {
     selectedTextColor: WxTheme.clTextPrimary
     opacity: enabled ? 1 : 0.5
     background: Rectangle {
-        radius: 6
+        radius: WxTheme.radiusMedium
         color: WxTheme.clFieldFill
         border.color: root.activeFocus ? WxTheme.clBorderFocus : root.hovered ? WxTheme.clTextSecondary : WxTheme.clBorderStrong
     }

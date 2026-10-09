@@ -19,6 +19,7 @@ def test_contacts_workspace_exposes_stable_automation_names():
         "contactWorkspace", "contactReadButton", "contactAccountSelector",
         "contactSearchField", "contactSpecialCheckBox", "contactTable",
         "contactExportButton", "contactCancelButton",
+        "contactAccountPane", "contactAccountToggleButton", "contactAccountCloseButton",
     ):
         assert f'objectName: "{name}"' in qml
 
@@ -82,6 +83,13 @@ def test_contacts_reuses_theme_and_existing_icons_without_large_radii():
     assert "WxTheme.clToolbarFill" in qml
     assert "WxTextField {" in qml
     assert "WxComboBox {" in qml
+    assert "WxDockPanel {" in qml
+    selector = qml[qml.index("ListView {"):qml.index('objectName: "contactToolbar"')]
+    assert 'objectName: "contactAccountSelector"' in selector
+    assert "model: root.accounts" in selector
+    assert "currentIndex: root.accountIndex()" in selector
+    assert "modelData.label" in selector
+    assert "modelData.accountId" in selector
     shared_field = (ROOT / "qml" / "components" / "WxTextField.qml").read_text(encoding="utf-8")
     assert "WxTheme.clFieldFill" in shared_field
     assert "Layout.minimumWidth: 0" in qml

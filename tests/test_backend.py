@@ -460,9 +460,9 @@ class TestBackendWindowVisualSettings:
 
         with qtbot.waitSignal(backend.glassOpacityChanged, timeout=1000) as low_blocker:
             backend.glassOpacity = 10
-        assert low_blocker.args == [45]
-        assert backend.glassOpacity == 45
-        assert settings.value("visual/glassOpacity", 0, type=int) == 45
+        assert low_blocker.args == [10]
+        assert backend.glassOpacity == 10
+        assert settings.value("visual/glassOpacity", 0, type=int) == 10
 
         with qtbot.waitSignal(backend.glassOpacityChanged, timeout=1000) as high_blocker:
             backend.glassOpacity = 95

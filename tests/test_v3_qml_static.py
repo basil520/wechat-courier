@@ -127,8 +127,8 @@ def test_settings_pages_use_the_scroll_viewport_width():
     assert source.count("contentWidth: availableWidth") == 4
     assert source.count("ScrollBar.horizontal.policy: ScrollBar.AlwaysOff") == 4
     assert "Layout.minimumWidth: 0" in source
-    assert "Layout.minimumWidth: 184" in source
-    assert "Layout.maximumWidth: 184" in source
+    assert "Layout.minimumWidth: 180" in source
+    assert "Layout.maximumWidth: 180" in source
 
 
 def test_default_greeting_field_has_room_for_the_full_text():

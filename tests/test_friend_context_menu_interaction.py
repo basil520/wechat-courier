@@ -132,6 +132,15 @@ def _exercise_context_menu() -> None:
     QTest.qWait(250)
 
     root = view.rootObject()
+    content_toggle = root.findChild(QQuickItem, "friendContentToggleButton")
+    compose_panel = root.findChild(QQuickItem, "friendComposePanel")
+    assert content_toggle is not None
+    assert compose_panel is not None
+    assert root.property("contentExpanded") is False
+    assert compose_panel.property("visible") is False
+    _activate(view, content_toggle)
+    assert root.property("contentExpanded") is True
+    assert compose_panel.property("visible") is True
     table = root.findChild(QQuickItem, "friendImportTable")
     menu = root.findChild(QObject, "friendContextMenu")
     add_action = root.findChild(QQuickItem, "addFriendRowMenuItem")
@@ -181,7 +190,19 @@ def _exercise_context_menu() -> None:
     QTest.qWait(100)
     assert model.record_at(0).relationship == ""
     assert remark.property("text") == "student"
+    range_toggle = root.findChild(QQuickItem, "friendRangeToggleButton")
+    range_popup = root.findChild(QObject, "friendRangePopup")
+    assert range_toggle is not None
+    assert range_popup is not None
+    assert range_popup.property("opened") is False
+    _activate(view, range_toggle)
+    assert range_popup.property("opened") is True
+    assert range_popup.property("modal") is True
+    assert root.findChild(QQuickItem, "friendRangeStart").property("visible") is True
+    assert root.findChild(QQuickItem, "friendRangeEnd").property("visible") is True
+    assert root.findChild(QQuickItem, "selectFriendRangeButton").property("visible") is True
     _activate(view, root.findChild(QQuickItem, "selectFriendRangeButton"))
+    assert range_popup.property("opened") is False
     assert friends.build_items()[0]["greeting"] == "student，您好！"
     friends.defaultRelationship = "姐姐"
     QTest.qWait(50)

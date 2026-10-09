@@ -327,7 +327,7 @@ def _opacity_to_alpha(opacity_percent: int) -> int:
         opacity = int(opacity_percent)
     except (TypeError, ValueError):
         opacity = 72
-    opacity = max(45, min(90, opacity))
+    opacity = max(5, min(90, opacity))
     return int(round(255 * opacity / 100))
 
 

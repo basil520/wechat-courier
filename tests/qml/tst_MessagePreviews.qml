@@ -49,6 +49,8 @@ TestCase {
         workspace = createTemporaryObject(workspaceComponent, this)
         verify(workspace !== null)
         wait(20)
+        mouseClick(findChild(workspace, "messagePreviewToggleButton"))
+        wait(50)
     }
     function cleanup() { workspace = null }
 

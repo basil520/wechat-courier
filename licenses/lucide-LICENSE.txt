@@ -1,5 +1,6 @@
-The search, refresh and database SVG resources in qml/icons are from Lucide,
-using the same local icon distribution as prototypes/fuge-ui/vendor.
+The search, refresh, database, messages_square, user_round_plus and
+contact_round SVG resources in qml/icons are from Lucide, using the same
+local icon distribution as prototypes/fuge-ui-redesign/vendor.
 
 ISC License
 

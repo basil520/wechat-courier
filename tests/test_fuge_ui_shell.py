@@ -188,7 +188,7 @@ ApplicationWindow {
                                    "friendWorkspaceTab", "contactWorkspaceTab", "sidebarSettingsButton"]]
                         buttons.append(next(item for item in items(sidebar) if item.property("iconName") in ("moon", "sun")))
                         icons = [next(item for item in items(button) if item.property("iconSource")) for button in buttons]
-                        assert all(round(button.height()) == 42 for button in buttons)
+                        assert [round(button.height()) for button in buttons] == [36, 40, 40, 40, 40, 40]
                         assert all(icon.property("iconSize") == 18 for icon in icons)
                         if collapsed:
                             assert all(abs(center(icon).x() - center(sidebar).x()) < 1 for icon in icons), [center(icon).x() for icon in icons]
@@ -197,7 +197,7 @@ ApplicationWindow {
                     else:
                         status = text_item("等待开始")
                         interval = next(item for item in items() if item.isVisible() and isinstance(item.property("text"), str)
-                                        and "请求间隔 15–30 秒" in item.property("text"))
+                                        and "间隔 15–30 秒" in item.property("text"))
                         status_x = status.mapToScene(QPointF()).x()
                         interval_x = interval.mapToScene(QPointF()).x()
                         assert abs(status_x - interval_x) < 1, (status_x, interval_x)

@@ -127,7 +127,7 @@ def render_logo_ui(layout, output):
     assert isinstance(window, QQuickWindow)
     QTest.qWait(80)
     images = {}
-    for name in ("titlebarBrandLogo", "startupBrandLogo", "defaultBrandAvatar"):
+    for name in ("titlebarBrandLogo", "startupBrandLogo"):
         logo = window.findChild(QObject, name)
         assert logo is not None, f"Missing {name}"
         assert QQmlExpression(engine.rootContext(), logo, "Number(status)").evaluate()[0] == 1, f"{name}: {warnings}"
@@ -140,7 +140,9 @@ def render_logo_ui(layout, output):
     # The screenshot is in physical pixels; QQuickItem geometry is logical.
     scale_x = screenshot.width() / window.width()
     scale_y = screenshot.height() / window.height()
-    for name in ("titlebarBrandLogo", "defaultBrandAvatar"):
+    avatar = window.findChild(QObject, "defaultBrandAvatar")
+    assert avatar is not None and avatar.property("source") is None, "Preview uses initials, not a duplicate brand logo"
+    for name in ("titlebarBrandLogo",):
         logo = images[name]
         position = logo.mapToScene(logo.boundingRect().topLeft())
         crop = screenshot.copy(round(position.x() * scale_x), round(position.y() * scale_y),

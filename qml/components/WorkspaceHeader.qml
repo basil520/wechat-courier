@@ -8,14 +8,19 @@ Item {
     property string title: ""
     property string titleObjectName: ""
     default property alias actions: actionRow.data
-    implicitHeight: Math.max(heading.implicitHeight, actionRow.implicitHeight) + 40
+    implicitHeight: 80
 
-    data: RowLayout {
+    data: [Rectangle {
+        anchors.bottom: parent.bottom
+        width: parent.width
+        height: 1
+        color: WxTheme.clBorder
+    }, RowLayout {
         anchors.fill: parent
         anchors.leftMargin: 24
         anchors.rightMargin: 24
-        anchors.topMargin: 22
-        anchors.bottomMargin: 18
+        anchors.topMargin: 12
+        anchors.bottomMargin: 12
         spacing: 16
         ColumnLayout {
             id: heading
@@ -42,5 +47,5 @@ Item {
             }
         }
         RowLayout { id: actionRow; spacing: 8 }
-    }
+    }]
 }

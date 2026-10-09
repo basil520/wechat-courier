@@ -124,6 +124,7 @@ TestCase {
         monitorWindow.height = 800
         monitor.taskKind = "friend_add"
         monitor.logsExpanded = false
+        monitor.stepsExpanded = false
         taskBackend.active = false
         taskBackend.phase = "error"
         taskBackend.currentOutcome = "unknown"
@@ -152,6 +153,15 @@ TestCase {
         var item = findChild(monitor, name)
         verify(item !== null, name + " must exist")
         return item
+    }
+
+    function openSteps() {
+        var toggle = control("taskStepsToggleButton")
+        if (!monitor.stepsExpanded)
+            mouseClick(toggle, toggle.width / 2, toggle.height / 2)
+        tryCompare(monitor, "stepsExpanded", true)
+        tryCompare(control("taskStatusScroll"), "visible", true)
+        wait(40)
     }
 
     function test_log_drawer_defaults_collapsed_and_restores_queue_space() {
@@ -328,8 +338,9 @@ TestCase {
         taskBackend.cleanupResult = ({reasonCode: "fixture", detail: "Cleanup status"})
         taskBackend.cleanupFailed = true
         wait(80)
+        openSteps()
         for (var name of ["taskElapsedTime", "taskProgressLabel", "taskResultCounts",
-                          "taskIntervalCountdown", "taskQueueList", "taskStatusSidebar",
+                          "taskIntervalCountdown", "taskQueueScroll", "taskStatusSidebar",
                           "taskRiskStopLocation", "taskCleanupStatus", "taskPauseButton", "taskStopButton"]) {
             var item = control(name)
             var point = item.mapToItem(monitor, 0, 0)
@@ -338,7 +349,17 @@ TestCase {
             verify(point.x + item.width <= monitor.width + 1, name + " fits horizontally")
             verify(point.y + item.height <= monitor.height + 1, name + " fits vertically")
         }
-        verify(control("taskQueueList").height >= 70)
+        var queueViewport = control("taskQueueScroll")
+        var details = control("taskStatusSidebar")
+        fuzzyCompare(queueViewport.width, monitor.width, 1)
+        fuzzyCompare(details.width, monitor.width, 1)
+        verify(details.mapToItem(monitor, 0, 0).y >= queueViewport.mapToItem(monitor, 0, queueViewport.height).y,
+               "details must be below the full-width queue")
+        verify(control("taskQueueList").height > 0, "queue remains scrollable on short hosts")
+        verify(control("taskQueueList").width >= queueViewport.width,
+               "logical rows may scroll horizontally but must fill the queue viewport")
+        verify(control("taskStatusScroll").height <= (monitor.height < 720 ? 160 : 200),
+               "expanded details must stay capped and scroll instead of displacing safety controls")
     }
 
     function test_recovery_detection_waits_for_task_cleanup_to_finish() {
@@ -356,6 +377,7 @@ TestCase {
     }
 
     function test_task_window_health_and_countdown() {
+        openSteps()
         taskBackend.active = true
         taskBackend.phase = "running"
         taskBackend.taskWindowReady = true
@@ -412,7 +434,13 @@ TestCase {
         return findChild(monitor, "taskStepConnector-" + index)
     }
 
-    function test_connectors_run_center_to_center_without_end_overhang() {
+    function test_bottom_details_grid_preserves_step_nodes_without_vertical_connectors() {
+        compare(monitor.stepsExpanded, false)
+        compare(control("taskStatusScroll").visible, false)
+        openSteps()
+        var steps = control("taskStepList")
+        compare(steps.columns, 4)
+        fuzzyCompare(control("taskHealthSummary").width, 240, 1)
         var firstNode = node(0)
         var firstConnector = connector(0)
         var secondNode = node(1)
@@ -421,19 +449,18 @@ TestCase {
         verify(secondNode !== null)
 
         var firstCenter = firstNode.mapToItem(monitor, firstNode.width / 2, firstNode.height / 2)
-        var connectorStart = firstConnector.mapToItem(monitor, 0, 0)
-        var connectorEnd = firstConnector.mapToItem(monitor, 0, firstConnector.height)
         var secondCenter = secondNode.mapToItem(monitor, secondNode.width / 2, secondNode.height / 2)
-        fuzzyCompare(connectorStart.y, firstCenter.y, 0.5)
-        fuzzyCompare(connectorEnd.y, secondCenter.y, 0.5)
-
-        var lastIndex = monitor.steps.length - 1
-        var penultimateConnector = connector(lastIndex - 1)
-        var lastNode = node(lastIndex)
-        var penultimateEnd = penultimateConnector.mapToItem(
-            monitor, 0, penultimateConnector.height)
-        var lastCenter = lastNode.mapToItem(monitor, lastNode.width / 2, lastNode.height / 2)
-        fuzzyCompare(penultimateEnd.y, lastCenter.y, 0.5)
-        compare(connector(lastIndex).visible, false)
+        fuzzyCompare(firstCenter.y, secondCenter.y, 0.5)
+        verify(secondCenter.x > firstCenter.x)
+        verify(node(4).mapToItem(monitor, 0, 0).y > firstCenter.y)
+        for (var i = 0; i < monitor.steps.length; ++i) {
+            verify(node(i) !== null, "stable step node " + i)
+            compare(connector(i).visible, false)
+        }
+        monitorWindow.width = 640
+        wait(60)
+        compare(steps.columns, 2)
+        verify(control("taskHealthSummary").mapToItem(monitor, 0, 0).y > steps.mapToItem(monitor, 0, 0).y,
+               "health wraps below steps on narrow hosts")
     }
 }

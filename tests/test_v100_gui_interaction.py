@@ -78,6 +78,7 @@ Window {
 
     QTest.qWait(300)
     app_root = window.findChild(QObject, "appRoot")
+    click(find("messagePreviewToggleButton"))
     capture("message-1320.png")
     for name in ("messageRecipientsScrollBar", "messageTemplateScrollBar"):
         assert window.findChild(QObject, name).property("size") < 1
@@ -96,6 +97,7 @@ Window {
     assert find("previewAttachment-0").width() > 160
     app_root.setProperty("workspaceIndex", 1)
     QTest.qWait(100)
+    click(find("friendRangeToggleButton"))
     start = find("friendRangeStart")
     end = find("friendRangeEnd")
     start.setProperty("text", "105")
@@ -104,6 +106,7 @@ Window {
     assert backend.friends.model.selectedCount == 6
     assert [row["sourceRow"] for row in backend.friends.build_items()] == list(range(105, 111))
     capture("friends-960.png")
+    click(find("friendRangeToggleButton"))
     end.setProperty("text", "2")
     click(find("selectFriendRangeButton"))
     assert backend.friends.model.selectedCount == 6
@@ -126,6 +129,7 @@ Window {
     assert backend.task.elapsedSeconds >= before
     assert not find("startMessageButton").isEnabled()
     click(find("friendWorkspaceTab"))
+    assert app_root.property("workspaceIndex") == 1, "Floating preview must not block navigation"
     backend.task.pause()
     client.notificationReceived.emit("agent.status", {"taskId": request["taskId"], "status": "paused"})
     frozen = backend.task.elapsedSeconds
@@ -133,6 +137,7 @@ Window {
     assert backend.task.elapsedSeconds == frozen
     backend.task.resume()
     client.notificationReceived.emit("agent.status", {"taskId": request["taskId"], "status": "waiting", "remaining": 3.1})
+    QTest.qWait(50)
     assert "4 秒" in find("taskIntervalCountdown").property("text")
     first = request["items"][0]
     client.notificationReceived.emit("task.event", {
@@ -149,12 +154,14 @@ Window {
     assert backend.task.waitingRemaining == 0
     assert all(row.result == "stopped" for row in backend.task.items._items[1:])
     capture("friend-risk-960.png")
-    sidebar = find("taskStatusSidebar")
-    assert sidebar is not None and sidebar.width() == 220
+    friend_monitor = window.findChild(QObject, "friendWorkspace").findChild(QObject, "taskMonitor")
+    assert not friend_monitor.property("stepsExpanded")
+    assert not friend_monitor.findChild(QObject, "taskStatusScroll").isVisible()
+    click(find("taskStepsToggleButton"))
     sidebar_scroll = find("taskStatusScroll")
     assert sidebar_scroll.property("contentWidth") <= sidebar_scroll.width()
-    assert 180 <= find("taskStepList").width() <= sidebar.width() - 24
-    assert find("taskQueueScroll").width() > sidebar.width()
+    assert find("taskStepList").width() > 180
+    assert find("taskQueueScroll").width() == find("taskMonitor").width()
     click(find("taskReturnToEditorButton"))
     assert window.findChild(QObject, "friendWorkspace").property("currentRow") == 104
     assert find("friendImportTable").property("contentY") > 0

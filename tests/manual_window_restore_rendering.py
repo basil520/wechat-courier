@@ -24,7 +24,7 @@ def compare_colors(reference, actual, dark, *, border_rounding=0):
         reference, actual = reference.crop(bounds), actual.crop(bounds)
     before, after = reference.load(), actual.load()
     groups = {"surface": [], "text": [], "brand": []}
-    ink = (238, 238, 239) if dark else (37, 38, 42)
+    ink = (237, 240, 243) if dark else (31, 36, 43)
     for y in range(12, reference.height - 8, 4):
         for x in range(12, reference.width - 8, 4):
             color = before[x, y][:3]

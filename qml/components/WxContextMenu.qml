@@ -4,7 +4,7 @@ import "../theme"
 
 Menu {
     id: root
-    padding: 5
+    padding: 4
     margins: 8
     popupType: Popup.Item
     font.family: WxTheme.fontFamily

@@ -16,7 +16,7 @@ TestCase {
     }
 
     function test_primary_hover_color() {
-        compare(WxTheme.clPrimaryHover, "#fa8b54")
+        compare(WxTheme.clPrimaryHover, "#fa8d57")
     }
 
     function test_bubble_bg_color() {
@@ -28,15 +28,15 @@ TestCase {
     }
 
     function test_bg_secondary_color() {
-        compare(WxTheme.clBgSecondary, "#f5f5f7")
+        compare(WxTheme.clBgSecondary, "#f7f8fa")
     }
 
     function test_text_primary_color() {
-        compare(WxTheme.clTextPrimary, "#25262a")
+        compare(WxTheme.clTextPrimary, "#1f242b")
     }
 
     function test_text_hint_color() {
-        compare(WxTheme.clTextHint, "#8c8d96")
+        compare(WxTheme.clTextHint, "#89919d")
     }
 
     function test_danger_color() {
@@ -98,7 +98,7 @@ TestCase {
 
     // Phase 1 (V4) 新增常量测试
     function test_chat_bg_color() {
-        compare(WxTheme.clChatBg, "#f5f5f7")
+        compare(WxTheme.clChatBg, "#f7f8fa")
     }
 
     function test_tab_active_color() {
@@ -164,14 +164,18 @@ TestCase {
 
     function test_glass_material_tokens_keep_readability_floor() {
         WxTheme.glassEnabled = true
-        WxTheme.glassOpacity = 45
+        WxTheme.glassOpacity = 5
         WxTheme.isDark = true
+        fuzzyCompare(WxTheme.clWindowTint.a, 0.05, 0.002)
+        compare(WxTheme.clTitleBarBg.a, 0)
 
         verify(WxTheme.clFieldFill.a >= 0.86)
         verify(WxTheme.clToolbarFill.a >= 0.78)
         verify(WxTheme.clDropZoneFill.a >= 0.72)
 
         WxTheme.isDark = false
+        fuzzyCompare(WxTheme.clWindowTint.a, 0.05, 0.002)
+        compare(WxTheme.clTitleBarBg.a, 0)
         verify(WxTheme.clFieldFill.a >= 0.86)
         verify(WxTheme.clToolbarFill.a >= 0.78)
         verify(WxTheme.clDropZoneFill.a >= 0.72)

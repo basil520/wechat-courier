@@ -100,6 +100,23 @@ TestCase {
     function submitDialog() { return findChild(workspace, "friendSubmitConfirmDialog") }
     function submitConfirmButton() { return findChild(workspace, "friendSubmitConfirmButton") }
     function submitCancelButton() { return findChild(workspace, "friendSubmitCancelButton") }
+    function rangePopup() { return findChild(workspace, "friendRangePopup") }
+    function openRange() {
+        var toggle = findChild(workspace, "friendRangeToggleButton")
+        verify(toggle !== null && toggle.enabled)
+        mouseClick(toggle, Math.floor(toggle.width / 2), Math.floor(toggle.height / 2), Qt.LeftButton)
+        tryCompare(rangePopup(), "visible", true)
+        verify(findChild(workspace, "friendRangeStart").visible)
+        verify(findChild(workspace, "friendRangeEnd").visible)
+    }
+    function openContent() {
+        var toggle = findChild(workspace, "friendContentToggleButton")
+        verify(toggle !== null)
+        if (!workspace.contentExpanded)
+            mouseClick(toggle, Math.floor(toggle.width / 2), Math.floor(toggle.height / 2), Qt.LeftButton)
+        tryCompare(workspace, "contentExpanded", true)
+        verify(findChild(workspace, "friendComposePanel").visible)
+    }
     function accountField() {
         // TableView may retain pooled delegates with the same objectName.
         var cell = table().itemAtCell(Qt.point(0, 0))
@@ -117,6 +134,8 @@ TestCase {
         workspace.monitorDismissed = false
         if (submitDialog() !== null)
             submitDialog().close()
+        if (rangePopup() !== null)
+            rangePopup().close()
         menu().close()
         tryCompare(menu(), "visible", false)
         friendModel.clear()
@@ -133,9 +152,15 @@ TestCase {
         })
         workspaceWindow.requestActivate()
         tryCompare(workspaceWindow, "active", true)
+        if (workspace.contentExpanded) {
+            var toggle = findChild(workspace, "friendContentToggleButton")
+            mouseClick(toggle, Math.floor(toggle.width / 2), Math.floor(toggle.height / 2), Qt.LeftButton)
+            tryCompare(workspace, "contentExpanded", false)
+        }
     }
 
     function test_batch_limit_labels_follow_settings() {
+        openRange()
         var countLabel = findChild(workspace, "friendSelectionCount")
         var selectButton = findChild(workspace, "selectFriendRangeButton")
         verify(countLabel !== null)
@@ -146,6 +171,7 @@ TestCase {
         compare(selectButton.text, "选择区间")
         taskBackend.active = true
         verify(!selectButton.enabled)
+        tryCompare(rangePopup(), "visible", false)
     }
 
     function test_start_requires_explicit_confirmation_and_cancel_is_safe() {
@@ -163,6 +189,7 @@ TestCase {
     }
 
     function test_relationship_editors_preview_and_template_tools_exist_and_lock() {
+        openContent()
         var cell = table().itemAtCell(Qt.point(0, 0))
         verify(cell !== null)
         var nameField = findChild(cell, "friendNameField")

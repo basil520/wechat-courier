@@ -162,7 +162,7 @@ class WindowShellController(QObject):
 
     @Slot(bool, bool, int)
     def applyVisuals(self, is_dark: bool, glass_enabled: bool, glass_opacity: int) -> None:
-        self._visuals = (is_dark, glass_enabled, max(45, min(90, glass_opacity)))
+        self._visuals = (is_dark, glass_enabled, max(5, min(90, glass_opacity)))
         if self._hwnd:
             wh.set_immersive_dark_mode(self._hwnd, is_dark)
             available = bool(wh.apply_window_backdrop(self._hwnd, *self._visuals)

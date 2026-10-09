@@ -13,7 +13,7 @@ MenuItem {
 
     font.family: WxTheme.fontFamily
     font.pixelSize: WxTheme.fontSizeNormal
-    implicitHeight: 34
+    implicitHeight: 36
     opacity: enabled ? 1 : 0.4
 
     contentItem: RowLayout {
@@ -63,7 +63,7 @@ MenuItem {
 
     background: Rectangle {
         color: root.highlighted ? WxTheme.clBgSelected : root.hovered ? WxTheme.clBgHover : "transparent"
-        radius: WxTheme.radiusSmall
+        radius: 2
 
         Behavior on color {
             ColorAnimation { duration: WxTheme.animFast }

@@ -14,6 +14,6 @@ TextArea {
     selectedTextColor: WxTheme.clTextPrimary
     wrapMode: TextEdit.Wrap
     opacity: enabled ? 1 : 0.5
-    background: Rectangle { radius: 6; color: WxTheme.clFieldFill; border.color: root.activeFocus ? WxTheme.clBorderFocus : WxTheme.clBorderStrong }
+    background: Rectangle { radius: WxTheme.radiusMedium; color: WxTheme.clFieldFill; border.color: root.activeFocus ? WxTheme.clBorderFocus : WxTheme.clBorderStrong }
     ContextMenu.menu: WxTextMenu { editor: root }
 }

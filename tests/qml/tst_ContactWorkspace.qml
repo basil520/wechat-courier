@@ -101,6 +101,10 @@ TestCase {
 
     function control(name) {
         var item = findChild(workspace, name)
+        if (!item) {
+            var selector = findChild(workspace, "contactAccountSelector")
+            if (selector) item = findChild(selector, name)
+        }
         verify(item !== null, name + " must exist")
         return item
     }
@@ -110,6 +114,10 @@ TestCase {
                 && !control("contactSourcePanel").visible) {
             click("contactSourceToggleButton")
             tryCompare(control("contactSourcePanel"), "visible", true)
+        }
+        if (name === "contactRefreshButton" && !control("contactAccountPane").expanded) {
+            click("contactAccountToggleButton")
+            tryCompare(control("contactAccountPanePopup"), "opened", true)
         }
         host.Window.window.requestActivate()
         wait(20)
@@ -182,6 +190,7 @@ TestCase {
     }
 
     function cleanup() {
+        control("contactAccountPane").closePanel()
         control("contactExportConfirmDialog").close()
         control("contactSaveDialog").close()
         control("contactSourceFolderDialog").close()
@@ -195,6 +204,9 @@ TestCase {
         compare(control("contactPageHeader").eyebrow, "工作区 / 联系人")
         compare(control("contactSourcePanel").visible, false)
         verify(control("contactHeader-5").width > 0)
+        compare(control("contactPageHeader").height, 80)
+        verify(control("contactAccountPane").floating)
+        compare(control("contactAccountPane").expanded, false)
         var account = control("contactAccountSelector")
         verify(account.mapToItem(workspace, 0, 0).y > control("contactPageHeader").height)
     }
@@ -209,19 +221,23 @@ TestCase {
             compare(control("contactAccountSelector"), account)
             compare(control("contactSearchField"), search)
             compare(search.text, "kept draft")
-            verify(control("contactPageHeader").height <= 84)
+            compare(control("contactPageHeader").height, 80)
             var toolbar = control("contactToolbar")
-            var accountY = account.mapToItem(workspace, 0, 0).y
-            var searchY = search.mapToItem(workspace, 0, 0).y
-            if (width >= 1152) {
-                fuzzyCompare(accountY, searchY, 1)
-                verify(toolbar.height <= 64)
-            } else {
-                verify(searchY >= accountY + account.height + 8)
-                verify(toolbar.height <= 112)
+            var pane = control("contactAccountPane")
+            compare(toolbar.height, 60)
+            compare(pane.docked, width >= 1000)
+            compare(pane.floating, width < 1000)
+            compare(pane.expanded, width >= 1000)
+            compare(pane.width, width >= 1000 ? 228 : 0)
+            compare(toolbar.mapToItem(workspace, 0, 0).x, width >= 1000 ? 228 : 0)
+            compare(control("contactTableSurface").mapToItem(workspace, 0, 0).y,
+                    toolbar.mapToItem(workspace, 0, toolbar.height).y)
+            if (pane.docked) {
+                verify(account.width <= 228)
+                verify(account.mapToItem(workspace, account.width, 0).x
+                       <= toolbar.mapToItem(workspace, 0, 0).x)
             }
-            verify(account.width <= 280)
-            verify(control("contactSearchContainer").width <= 480)
+            verify(control("contactSearchContainer").width >= 180)
         }
     }
 
@@ -324,9 +340,9 @@ TestCase {
             host.width = width
             wait(100)
             var table = control("contactTable")
-            compare(table.contentWidth, Math.max(width, 1048))
+            compare(table.contentWidth, Math.max(table.width, 1048))
             for (var column = 0; column < 6; ++column) {
-                if (column === 5 && width < 1048) table.contentX = table.contentWidth - table.width
+                if (column === 5 && table.width < 1048) table.contentX = table.contentWidth - table.width
                 wait(20)
                 var cell = control("contactCell-0-" + column)
                 var header = control("contactHeader-" + column)
@@ -406,7 +422,12 @@ TestCase {
         compare(control("contactCell-0-0").color.a, 1)
         compare(control("contactCell-1-0").color.a, 1)
         compare(control("contactReadButton").height, 36)
-        compare(control("contactAccountSelector").height, 36)
+        click("contactAccountToggleButton")
+        tryCompare(control("contactAccountPanePopup"), "opened", true)
+        compare(control("contactAccountPanePopup").width, 280)
+        tryVerify(function() { return control("contactAccountSelector").itemAtIndex(0) !== null })
+        compare(control("contactAccountItem-0").height, 70)
+        verify(control("contactAccountSelector").height > 70)
         compare(control("contactSearchField").height, 36)
     }
 
@@ -931,6 +952,16 @@ TestCase {
         host.height = data.height
         click("contactSourceToggleButton")
         wait(100)
+        var pane = control("contactAccountPane")
+        if (pane.floating) {
+            compare(pane.expanded, false)
+            click("contactAccountToggleButton")
+            tryCompare(control("contactAccountPanePopup"), "opened", true)
+            compare(control("contactAccountPanePopup").width, 280)
+        } else {
+            verify(pane.docked)
+            compare(pane.width, 228)
+        }
         var names = ["contactSourceField", "contactSourceFolderButton", "contactDetectDirectoryButton",
                      "contactAccountSelector",
                      "contactRefreshButton", "contactReadButton", "contactElevationButton",
@@ -951,7 +982,12 @@ TestCase {
         verify(table.contentHeight > table.height)
         var read = control("contactReadButton")
         var elevation = control("contactElevationButton")
-        verify(read.mapToItem(workspace, read.width, 0).x <= elevation.mapToItem(workspace, 0, 0).x)
+        var toolbar = control("contactToolbar")
+        var footer = control("contactFooter")
+        verify(read.mapToItem(workspace, 0, 0).y >= toolbar.mapToItem(workspace, 0, 0).y)
+        verify(read.mapToItem(workspace, 0, read.height).y <= toolbar.mapToItem(workspace, 0, toolbar.height).y)
+        verify(elevation.mapToItem(workspace, 0, 0).y >= footer.mapToItem(workspace, 0, 0).y)
+        verify(elevation.mapToItem(workspace, 0, elevation.height).y <= footer.mapToItem(workspace, 0, footer.height).y)
         var status = control("contactStatusLabel")
         var elapsed = control("contactElapsedLabel")
         verify(status.mapToItem(workspace, status.width, 0).x <= elapsed.mapToItem(workspace, 0, 0).x)

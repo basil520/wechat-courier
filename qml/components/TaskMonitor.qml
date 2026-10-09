@@ -11,6 +11,7 @@ Item {
     property var agentBackend: null
     property string taskKind: "message_send"
     property bool logsExpanded: false
+    property bool stepsExpanded: false
     signal requestEdit()
     readonly property bool friendPreflightMode: taskKind === "friend_add"
         && taskBackend && taskBackend.acceptanceEnabled
@@ -18,6 +19,18 @@ Item {
         && !taskBackend.active && !taskBackend.cleanupFailed && taskBackend.currentOutcome !== "unknown")
     readonly property bool canDetectRecovery: !!(taskBackend && agentBackend
         && !agentBackend.automationReady && !taskBackend.taskWindowReady && !taskBackend.active)
+    readonly property bool showDetectRecovery: !!(taskBackend && agentBackend
+        && !agentBackend.automationReady && !taskBackend.taskWindowReady)
+    readonly property bool showRestartWechat: !!(taskBackend && taskBackend.wechatRestartAvailable)
+    readonly property bool showRecovery: showDetectRecovery || canSafeRetry || showRestartWechat
+        || !!(taskBackend && taskBackend.recoveryHint.length > 0)
+    // Diagnostic text has its own viewport; long errors cannot consume action space.
+    readonly property real diagnosticBudget: Math.max(0, height - pageHeader.height - summary.height
+        - (recoverySurface.visible ? recoverySurface.height : 0) - taskFooter.height - 40 - 40)
+    // Share spare height between drawers without displacing safety actions or the footer.
+    readonly property real drawerBudget: Math.max(0, height - pageHeader.height - summary.height
+        - (diagnosticScroll.visible ? diagnosticScroll.height : 0)
+        - (recoverySurface.visible ? recoverySurface.height : 0) - taskFooter.height - 40 - 70)
     readonly property var messageSteps: [
         ["window_bound", "已绑定微信窗口"], ["search_ready", "搜索入口已就绪"],
         ["target_selected", "已选择目标"], ["target_verified", "目标校验通过"],
@@ -68,79 +81,89 @@ Item {
         anchors.fill: parent
         spacing: 0
         Rectangle {
+            id: pageHeader
             Layout.fillWidth: true
-            Layout.preferredHeight: 48
+            objectName: "taskPageHeader"
+            Layout.preferredHeight: 80
             color: WxTheme.clBgPrimary
-            RowLayout {
+            WorkspaceHeader {
                 anchors.fill: parent
-                anchors.leftMargin: 16; anchors.rightMargin: 16
-                spacing: 12
-                Text {
-                    Layout.fillWidth: true; Layout.minimumWidth: 0
-                    text: taskKind === "message_send" ? "发送队列"
-                        : root.friendPreflightMode ? "好友表单预检队列" : "好友申请队列"
-                    textFormat: Text.PlainText
-                    color: WxTheme.clTextPrimary
-                    font.family: WxTheme.fontFamily; font.pixelSize: WxTheme.fontSizeTitle; font.bold: true
-                    elide: Text.ElideRight
-                }
-                Text {
-                    objectName: "taskElapsedTime"
-                    Accessible.role: Accessible.StaticText; Accessible.name: text
-                    text: "累计耗时 " + (root.taskBackend && root.taskBackend.elapsedLabel ? root.taskBackend.elapsedLabel : "00:00:00")
-                    textFormat: Text.PlainText
-                    color: WxTheme.clTextPrimary
-                    font.family: WxTheme.fontFamily; font.pixelSize: WxTheme.fontSizeNormal; font.bold: true
-                }
+                eyebrow: root.taskKind === "message_send" ? "任务 / 消息" : "任务 / 好友"
+                title: root.taskKind === "message_send" ? "消息发送队列"
+                    : root.friendPreflightMode ? "好友表单预检队列" : "好友申请队列"
+                titleObjectName: "taskPageTitle"
                 WxButton {
                     objectName: "taskReturnToEditorButton"
                     Accessible.name: root.taskBackend && root.taskBackend.acceptanceEnabled ? "taskReturnToEditorButton" : text
-                    text: "返回编辑"
+                    text: "返回编辑"; iconName: "undo"
                     visible: !!(root.taskBackend && !root.taskBackend.active)
                     onClicked: if (root.taskBackend && !root.taskBackend.active) root.requestEdit()
                 }
             }
+            Rectangle { anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom; height: 1; color: WxTheme.clSurfaceBorder }
         }
         Rectangle {
-            Layout.fillWidth: true; Layout.preferredHeight: 64
+            id: summary
+            objectName: "taskSummary"
+            Layout.fillWidth: true; Layout.preferredHeight: root.height < 600 ? 72 : 96
             color: WxTheme.clBgPrimary
-            ColumnLayout {
+            RowLayout {
                 anchors.fill: parent
-                anchors.leftMargin: 16; anchors.rightMargin: 16
-                anchors.topMargin: 4; anchors.bottomMargin: 8
-                spacing: 5
-                RowLayout {
-                    Layout.fillWidth: true
+                anchors.leftMargin: 24; anchors.rightMargin: 24
+                anchors.topMargin: 8; anchors.bottomMargin: 8
+                spacing: root.width >= 900 ? 24 : 16
+                ColumnLayout {
+                    objectName: "taskElapsedTime"
+                    readonly property string text: "累计耗时 " + elapsedValue.text
+                    Accessible.role: Accessible.StaticText; Accessible.name: text
+                    Layout.preferredWidth: 104; Layout.maximumWidth: 104; Layout.fillWidth: false
+                    spacing: 4
                     Text {
-                        objectName: "taskProgressLabel"
-                        Accessible.role: Accessible.StaticText; Accessible.name: text
-                        Layout.fillWidth: true; Layout.minimumWidth: 0
-                        text: "处理进度 · 已处理 " + (root.taskBackend ? root.taskBackend.done + " / " + root.taskBackend.total : "0 / 0")
-                        textFormat: Text.PlainText
+                        text: "累计耗时"; textFormat: Text.PlainText
                         color: WxTheme.clTextSecondary
                         font.family: WxTheme.fontFamily; font.pixelSize: WxTheme.fontSizeSmall
-                        elide: Text.ElideRight
                     }
                     Text {
-                        objectName: "taskProgressPercent"
-                        text: root.taskBackend ? Math.round(root.taskBackend.progress * 100) + "%" : "0%"
+                        id: elapsedValue
+                        text: root.taskBackend && root.taskBackend.elapsedLabel ? root.taskBackend.elapsedLabel : "00:00:00"
                         textFormat: Text.PlainText
                         color: WxTheme.clTextPrimary
-                        font.family: WxTheme.fontFamily; font.pixelSize: WxTheme.fontSizeSmall; font.bold: true
+                        font.family: WxTheme.fontFamily; font.pixelSize: WxTheme.fontSizeTitle; font.bold: true
                     }
                 }
-                Rectangle {
-                    objectName: "taskProgressTrack"
-                    Layout.fillWidth: true; Layout.preferredHeight: 4
-                    color: WxTheme.clProgressTrack
+                ColumnLayout {
+                    Layout.fillWidth: true; Layout.minimumWidth: 100
+                    spacing: 6
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Text {
+                            objectName: "taskProgressLabel"
+                            Accessible.role: Accessible.StaticText; Accessible.name: "处理进度 · " + text
+                            Layout.fillWidth: true; Layout.minimumWidth: 0
+                            text: "已处理 " + (root.taskBackend ? root.taskBackend.done + " / " + root.taskBackend.total : "0 / 0")
+                            textFormat: Text.PlainText
+                            color: WxTheme.clTextSecondary
+                            font.family: WxTheme.fontFamily; font.pixelSize: WxTheme.fontSizeSmall
+                            elide: Text.ElideRight
+                        }
+                        Text {
+                            objectName: "taskProgressPercent"
+                            text: root.taskBackend ? Math.round(root.taskBackend.progress * 100) + "%" : "0%"
+                            textFormat: Text.PlainText
+                            color: WxTheme.clTextSecondary
+                            font.family: WxTheme.fontFamily; font.pixelSize: WxTheme.fontSizeSmall
+                        }
+                    }
                     Rectangle {
-                        width: parent.width * Math.max(0, Math.min(1, root.taskBackend ? root.taskBackend.progress : 0))
-                        height: parent.height; color: WxTheme.clPrimary
-                        Behavior on width { NumberAnimation { duration: WxTheme.animProgress } }
+                        objectName: "taskProgressTrack"
+                        Layout.fillWidth: true; Layout.preferredHeight: 4
+                        color: WxTheme.clProgressTrack
+                        Rectangle {
+                            width: parent.width * Math.max(0, Math.min(1, root.taskBackend ? root.taskBackend.progress : 0))
+                            height: parent.height; color: WxTheme.clPrimary
+                            Behavior on width { NumberAnimation { duration: WxTheme.animProgress } }
+                        }
                     }
-                }
-                RowLayout {
-                    Layout.fillWidth: true; spacing: 12
                     Text {
                         objectName: "taskResultCounts"
                         Accessible.role: Accessible.StaticText; Accessible.name: text
@@ -154,10 +177,24 @@ Item {
                         font.family: WxTheme.fontFamily; font.pixelSize: WxTheme.fontSizeSmall
                         elide: Text.ElideRight
                     }
+                }
+                ColumnLayout {
+                    Layout.preferredWidth: Math.min(240, root.width * 0.3); Layout.minimumWidth: 0
+                    Layout.maximumWidth: Layout.preferredWidth; Layout.fillWidth: false
+                    spacing: 6
+                    Text {
+                        objectName: "taskSummaryPhase"
+                        Layout.fillWidth: true
+                        text: !root.taskBackend || !root.taskBackend.active ? (root.taskBackend && root.taskBackend.phase === "error" ? "任务失败" : "任务已结束")
+                            : root.taskBackend.phase === "paused" ? "已暂停" : root.taskBackend.phase === "pausing" ? "正在安全暂停"
+                            : root.taskBackend.phase === "stopping" ? "正在安全停止" : "任务执行中"
+                        textFormat: Text.PlainText; horizontalAlignment: Text.AlignRight; elide: Text.ElideRight
+                        color: WxTheme.clTextPrimary; font.family: WxTheme.fontFamily; font.pixelSize: WxTheme.fontSizeSmall
+                    }
                     Text {
                         objectName: "taskIntervalCountdown"
                         Accessible.role: Accessible.StaticText; Accessible.name: text
-                        Layout.preferredWidth: Math.min(400, root.width * 0.48); Layout.minimumWidth: 0
+                        Layout.fillWidth: true; Layout.minimumWidth: 0
                         text: root.taskBackend && root.taskBackend.active
                             ? (root.taskBackend.phase === "paused" ? "已暂停"
                                 : root.taskBackend.phase === "pausing" ? "正在安全暂停"
@@ -169,44 +206,116 @@ Item {
                         textFormat: Text.PlainText
                         color: root.taskBackend && root.taskBackend.active ? WxTheme.clTextPrimary : WxTheme.clTextSecondary
                         font.family: WxTheme.fontFamily; font.pixelSize: WxTheme.fontSizeSmall; font.bold: true
-                        elide: Text.ElideRight; horizontalAlignment: Text.AlignRight
+                        wrapMode: Text.Wrap; horizontalAlignment: Text.AlignRight
+                    }
+                }
+            }
+        }
+        ScrollView {
+            id: diagnosticScroll
+            objectName: "taskDiagnosticScroll"
+            Accessible.name: "任务诊断"
+            visible: !!(root.taskBackend && (root.taskBackend.riskStopItemId
+                || Object.keys(root.taskBackend.cleanupResult).length > 0 || root.taskBackend.recoveryHint.length > 0))
+            Layout.fillWidth: true; Layout.minimumHeight: 0
+            Layout.preferredHeight: visible ? Math.min(diagnosticContent.implicitHeight,
+                root.height < 600 ? 96 : 128, root.diagnosticBudget) : 0
+            Layout.maximumHeight: Layout.preferredHeight
+            clip: true
+            contentWidth: availableWidth
+            ScrollBar.horizontal: WxScrollBar { policy: ScrollBar.AlwaysOff }
+            ScrollBar.vertical: WxScrollBar {
+                objectName: "taskDiagnosticScrollBar"
+                visible: diagnosticScroll.contentHeight > diagnosticScroll.availableHeight
+                policy: ScrollBar.AsNeeded
+            }
+            ColumnLayout {
+                id: diagnosticContent
+                width: diagnosticScroll.availableWidth; spacing: 0
+                Rectangle {
+                    visible: !!(root.taskBackend && root.taskBackend.riskStopItemId)
+                    Layout.fillWidth: true; Layout.preferredHeight: visible ? riskStopText.implicitHeight + 12 : 0
+                    color: WxTheme.clDangerSoft
+                    Text {
+                        id: riskStopText
+                        objectName: "taskRiskStopLocation"
+                        Accessible.role: Accessible.StaticText; Accessible.name: text
+                        anchors.left: parent.left; anchors.right: parent.right; anchors.margins: 16; anchors.verticalCenter: parent.verticalCenter
+                        text: root.taskBackend && root.taskBackend.riskStopLabel ? root.taskBackend.riskStopLabel : ""
+                        textFormat: Text.PlainText; wrapMode: Text.Wrap
+                        color: WxTheme.clDangerNew
+                        font.family: WxTheme.fontFamily; font.pixelSize: WxTheme.fontSizeSmall; font.bold: true
+                    }
+                }
+                Rectangle {
+                    visible: !!(root.taskBackend && Object.keys(root.taskBackend.cleanupResult).length > 0)
+                    Layout.fillWidth: true; Layout.preferredHeight: visible ? cleanupText.implicitHeight + 12 : 0
+                    color: root.taskBackend && root.taskBackend.cleanupFailed ? WxTheme.clWarningSoft : WxTheme.clBgSecondary
+                    Text {
+                        id: cleanupText
+                        objectName: "taskCleanupStatus"
+                        Accessible.role: Accessible.StaticText; Accessible.name: text
+                        anchors.left: parent.left; anchors.right: parent.right; anchors.margins: 16; anchors.verticalCenter: parent.verticalCenter
+                        text: root.taskBackend ? (root.taskBackend.cleanupFailed ? "任务清理失败" : "任务清理完成")
+                            + (root.taskBackend.cleanupResult.reasonCode ? " · " + root.taskBackend.cleanupResult.reasonCode : "")
+                            + (root.taskBackend.cleanupResult.detail ? "：" + root.taskBackend.cleanupResult.detail : "") : ""
+                        textFormat: Text.PlainText; wrapMode: Text.Wrap
+                        color: root.taskBackend && root.taskBackend.cleanupFailed ? WxTheme.clWarningText : WxTheme.clTextSecondary
+                        font.family: WxTheme.fontFamily; font.pixelSize: WxTheme.fontSizeSmall
+                    }
+                }
+                Rectangle {
+                    visible: !!(root.taskBackend && root.taskBackend.recoveryHint.length > 0)
+                    Layout.fillWidth: true; Layout.preferredHeight: visible ? recoveryHintText.implicitHeight + 16 : 0
+                    color: WxTheme.clWarningSoft
+                    Text {
+                        id: recoveryHintText
+                        objectName: "taskRecoveryHint"
+                        Accessible.role: Accessible.StaticText; Accessible.name: text
+                        anchors.left: parent.left; anchors.right: parent.right; anchors.margins: 24; anchors.verticalCenter: parent.verticalCenter
+                        text: root.taskBackend ? root.taskBackend.recoveryHint : ""
+                        textFormat: Text.PlainText; wrapMode: Text.Wrap; color: WxTheme.clWarningText
+                        font.family: WxTheme.fontFamily; font.pixelSize: WxTheme.fontSizeSmall
                     }
                 }
             }
         }
         Rectangle {
-            visible: !!(root.taskBackend && root.taskBackend.riskStopItemId)
-            Layout.fillWidth: true; Layout.preferredHeight: visible ? riskStopText.implicitHeight + 12 : 0
-            color: WxTheme.clDangerSoft
-            Text {
-                id: riskStopText
-                objectName: "taskRiskStopLocation"
-                Accessible.role: Accessible.StaticText; Accessible.name: text
-                anchors.left: parent.left; anchors.right: parent.right; anchors.margins: 16; anchors.verticalCenter: parent.verticalCenter
-                text: root.taskBackend && root.taskBackend.riskStopLabel ? root.taskBackend.riskStopLabel : ""
-                textFormat: Text.PlainText; wrapMode: Text.Wrap
-                color: WxTheme.clDangerNew
-                font.family: WxTheme.fontFamily; font.pixelSize: WxTheme.fontSizeSmall; font.bold: true
+            id: recoverySurface
+            objectName: "taskRecoverySurface"
+            visible: root.canSafeRetry || root.showDetectRecovery || root.showRestartWechat
+            Layout.fillWidth: true; Layout.preferredHeight: visible ? recoveryActions.implicitHeight + 16 : 0
+            color: WxTheme.clWarningSoft
+            Flow {
+                id: recoveryActions
+                anchors.left: parent.left; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                anchors.leftMargin: 24; anchors.rightMargin: 24
+                spacing: 8
+                WxButton {
+                    objectName: "taskSafeRetryButton"
+                    Accessible.name: text
+                    visible: root.canSafeRetry; enabled: root.canSafeRetry; text: "安全重试本条"
+                    iconName: "refresh"
+                    onClicked: if (root.canSafeRetry) root.taskBackend.retryFailedItem()
+                }
+                WxButton {
+                    objectName: "taskDetectRecoveryButton"
+                    Accessible.name: text
+                    visible: root.showDetectRecovery
+                    text: "检测微信恢复"; iconName: "search"; enabled: root.canDetectRecovery
+                    onClicked: if (root.canDetectRecovery) root.taskBackend.detectWechatRecovery()
+                }
+                WxButton {
+                    objectName: "taskRestartWechatButton"
+                    Accessible.name: text
+                    visible: root.showRestartWechat
+                    enabled: !!(root.taskBackend && !root.taskBackend.active && root.taskBackend.wechatRestartAvailable)
+                    text: "重启微信"; iconName: "refresh"
+                    onClicked: if (enabled && root.taskBackend && !root.taskBackend.active && root.taskBackend.wechatRestartAvailable) root.taskBackend.restartWechatAfterFailure()
+                }
             }
         }
-        Rectangle {
-            visible: !!(root.taskBackend && Object.keys(root.taskBackend.cleanupResult).length > 0)
-            Layout.fillWidth: true; Layout.preferredHeight: visible ? cleanupText.implicitHeight + 12 : 0
-            color: root.taskBackend && root.taskBackend.cleanupFailed ? WxTheme.clWarningSoft : WxTheme.clBgSecondary
-            Text {
-                id: cleanupText
-                objectName: "taskCleanupStatus"
-                Accessible.role: Accessible.StaticText; Accessible.name: text
-                anchors.left: parent.left; anchors.right: parent.right; anchors.margins: 16; anchors.verticalCenter: parent.verticalCenter
-                text: root.taskBackend ? (root.taskBackend.cleanupFailed ? "任务清理失败" : "任务清理完成")
-                    + (root.taskBackend.cleanupResult.reasonCode ? " · " + root.taskBackend.cleanupResult.reasonCode : "")
-                    + (root.taskBackend.cleanupResult.detail ? "：" + root.taskBackend.cleanupResult.detail : "") : ""
-                textFormat: Text.PlainText; wrapMode: Text.Wrap
-                color: root.taskBackend && root.taskBackend.cleanupFailed ? WxTheme.clWarningText : WxTheme.clTextSecondary
-                font.family: WxTheme.fontFamily; font.pixelSize: WxTheme.fontSizeSmall
-            }
-        }
-        RowLayout {
+        ColumnLayout {
             Layout.fillWidth: true; Layout.fillHeight: true; Layout.minimumHeight: 0
             spacing: 0
             Rectangle {
@@ -220,12 +329,13 @@ Item {
                         id: queueScroll
                         objectName: "taskQueueScroll"
                         Layout.fillWidth: true; Layout.fillHeight: true; Layout.minimumHeight: 0
-                        contentWidth: Math.max(width, 600); contentHeight: height
+                        contentWidth: Math.max(width, 660); contentHeight: height
                         flickableDirection: Flickable.HorizontalFlick
                         boundsBehavior: Flickable.StopAtBounds; clip: true
                         ScrollBar.horizontal: WxScrollBar {
                             id: queueHorizontalBar
                             objectName: "taskQueueHorizontalScrollBar"
+                            visible: queueScroll.contentWidth > queueScroll.width
                             policy: ScrollBar.AsNeeded
                         }
                         ColumnLayout {
@@ -259,6 +369,7 @@ Item {
                                     y: 40
                                     height: queueList.height
                                     z: 2
+                                    visible: queueList.contentHeight > queueList.height
                                     policy: ScrollBar.AsNeeded
                                 }
                                 delegate: Rectangle {
@@ -337,15 +448,33 @@ Item {
                             }
                         }
                     }
+                }
+            }
+            Rectangle {
+                objectName: "taskStatusSidebar"
+                Layout.fillWidth: true
+                Layout.preferredHeight: 40 + runtimeLogList.Layout.preferredHeight + statusScroll.Layout.preferredHeight
+                color: WxTheme.clBgSecondary
+                ColumnLayout {
+                    anchors.fill: parent; spacing: 0
                     Rectangle {
                         Layout.fillWidth: true; Layout.preferredHeight: 40
-                        color: WxTheme.clBgPrimary; border.color: WxTheme.clSurfaceBorder
+                        color: WxTheme.clBgSecondary; border.color: WxTheme.clSurfaceBorder
                         RowLayout {
-                            anchors.fill: parent; anchors.leftMargin: 8; anchors.rightMargin: 8; spacing: 4
+                            anchors.fill: parent; anchors.leftMargin: 16; anchors.rightMargin: 16; spacing: 8
+                            WxButton {
+                                objectName: "taskStepsToggleButton"
+                                Accessible.name: "当前步骤"
+                                text: "当前步骤"; iconName: "check"; quiet: true
+                                font.pixelSize: WxTheme.fontSizeSmall
+                                checkable: true; checked: root.stepsExpanded
+                                onClicked: root.stepsExpanded = !root.stepsExpanded
+                            }
                             WxButton {
                                 objectName: "taskLogToggleButton"
                                 Accessible.name: "运行日志"
                                 text: "运行日志"; iconName: "arrow_down"; quiet: true
+                                font.pixelSize: WxTheme.fontSizeSmall
                                 checkable: true; checked: root.logsExpanded
                                 onClicked: root.logsExpanded = !root.logsExpanded
                             }
@@ -372,7 +501,9 @@ Item {
                         objectName: "taskRuntimeLogList"
                         Accessible.name: "运行日志"
                         visible: root.logsExpanded
-                        Layout.fillWidth: true; Layout.preferredHeight: visible ? Math.min(156, root.height * 0.2) : 0
+                        Layout.fillWidth: true; Layout.minimumHeight: 0
+                        Layout.preferredHeight: visible ? Math.min(156, root.height * 0.2,
+                            root.drawerBudget * (root.stepsExpanded ? 0.5 : 1)) : 0
                         model: root.taskBackend ? root.taskBackend.runtimeLogs : null
                         clip: true
                         ScrollBar.vertical: WxScrollBar { objectName: "taskLogScrollBar"; policy: ScrollBar.AsNeeded }
@@ -402,148 +533,134 @@ Item {
                             }
                         }
                     }
-                }
-            }
-            Rectangle { Layout.preferredWidth: 1; Layout.fillHeight: true; color: WxTheme.clSurfaceBorder }
-            Rectangle {
-                objectName: "taskStatusSidebar"
-                Layout.preferredWidth: 220; Layout.minimumWidth: 220; Layout.maximumWidth: 220; Layout.fillHeight: true
-                color: WxTheme.clBgSecondary
-                ScrollView {
-                    id: statusScroll
-                    objectName: "taskStatusScroll"
-                    anchors.fill: parent; anchors.margins: 12
-                    contentWidth: availableWidth
-                    ScrollBar.horizontal: WxScrollBar { policy: ScrollBar.AlwaysOff }
-                    ScrollBar.vertical: WxScrollBar { policy: ScrollBar.AsNeeded }
-                    ColumnLayout {
-                        width: statusScroll.availableWidth; spacing: 12
-                        Text {
-                            Layout.fillWidth: true
-                            text: taskKind === "message_send" ? "消息发送状态" : root.friendPreflightMode ? "好友表单预检状态" : "好友申请状态"
-                            textFormat: Text.PlainText; color: WxTheme.clTextPrimary
-                            font.family: WxTheme.fontFamily; font.pixelSize: WxTheme.fontSizeNormal; font.bold: true
-                            elide: Text.ElideRight
-                        }
-                        ListView {
-                            id: stepList
-                            objectName: "taskStepList"
-                            Layout.fillWidth: true; Layout.preferredHeight: contentHeight
-                            interactive: false; model: root.steps
-                            delegate: Item {
-                                required property int index
-                                required property var modelData
-                                width: stepList.width; height: 38
-                                readonly property int activeIndex: root.stepIndex(root.taskBackend ? root.taskBackend.currentStepCode : "")
-                                readonly property bool completed: activeIndex >= 0 && index < activeIndex
-                                readonly property bool activeStep: index === activeIndex
-                                readonly property bool failedStep: activeStep && root.taskBackend
-                                    && (root.taskBackend.currentOutcome === "error" || root.taskBackend.currentOutcome === "unknown")
-                                Rectangle {
-                                    objectName: "taskStepConnector-" + index
-                                    x: 5; y: stepNode.y + stepNode.height / 2; width: 1; height: parent.height
-                                    visible: index < root.steps.length - 1
-                                    color: completed ? WxTheme.clSuccessText : WxTheme.clSurfaceBorder
-                                }
-                                Rectangle {
-                                    id: stepNode
-                                    objectName: "taskStepNode-" + index
-                                    x: 0; y: 10; width: 11; height: 11; radius: 6
-                                    color: completed ? WxTheme.clSuccessText : failedStep ? WxTheme.clDangerNew : activeStep ? WxTheme.clPrimary : WxTheme.clBgSecondary
-                                    border.width: activeStep || !completed ? 2 : 0
-                                    border.color: failedStep ? WxTheme.clDangerNew : activeStep ? WxTheme.clPrimary : WxTheme.clTextHint
-                                }
-                                Text {
-                                    anchors.left: parent.left; anchors.leftMargin: 24; anchors.verticalCenter: parent.verticalCenter; anchors.right: parent.right
-                                    text: failedStep ? root.taskBackend.currentStepLabel : modelData[1]
-                                    textFormat: Text.PlainText
-                                    Accessible.role: Accessible.StaticText; Accessible.name: text
-                                    elide: Text.ElideRight
-                                    maximumLineCount: 1
-                                    color: failedStep ? WxTheme.clDangerNew : activeStep || completed ? WxTheme.clTextPrimary : WxTheme.clTextHint
-                                    font.family: WxTheme.fontFamily; font.pixelSize: WxTheme.fontSizeSmall; font.bold: activeStep
-                                }
-                            }
-                        }
-                        Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: WxTheme.clSurfaceBorder }
-                        GridLayout {
-                            Layout.fillWidth: true; columns: 2; columnSpacing: 8; rowSpacing: 8
-                            Text { text: "Agent 进程"; textFormat: Text.PlainText; color: WxTheme.clTextSecondary; font.family: WxTheme.fontFamily; font.pixelSize: WxTheme.fontSizeSmall }
-                            Text { text: root.agentBackend && root.agentBackend.connected ? "响应正常" : "未连接"; textFormat: Text.PlainText; Layout.fillWidth: true; horizontalAlignment: Text.AlignRight; color: WxTheme.clTextPrimary; font.family: WxTheme.fontFamily; font.pixelSize: WxTheme.fontSizeSmall }
-                            Text { text: "自动化会话"; textFormat: Text.PlainText; color: WxTheme.clTextSecondary; font.family: WxTheme.fontFamily; font.pixelSize: WxTheme.fontSizeSmall }
+                    ScrollView {
+                        id: statusScroll
+                        objectName: "taskStatusScroll"
+                        visible: root.stepsExpanded
+                        Layout.fillWidth: true; Layout.minimumHeight: 0
+                        Layout.preferredHeight: visible ? Math.min(root.height < 720 ? 160 : 200,
+                            inspectorContent.implicitHeight + 24, root.drawerBudget * (root.logsExpanded ? 0.5 : 1)) : 0
+                        padding: 12; leftPadding: 24; rightPadding: 24
+                        clip: true
+                        contentWidth: availableWidth
+                        ScrollBar.horizontal: WxScrollBar { policy: ScrollBar.AlwaysOff }
+                        ScrollBar.vertical: WxScrollBar { policy: ScrollBar.AsNeeded }
+                        ColumnLayout {
+                            id: inspectorContent
+                            width: statusScroll.availableWidth; spacing: 12
                             Text {
-                                objectName: "taskSessionHealth"
-                                Accessible.role: Accessible.StaticText; Accessible.name: text
-                                Layout.fillWidth: true; Layout.minimumWidth: 0
-                                text: root.taskBackend && root.taskBackend.automationStatus ? root.taskBackend.automationStatus
-                                    : root.agentBackend && root.agentBackend.automationReady ? "已就绪 · 第 " + root.agentBackend.sessionGeneration + " 代"
-                                    : root.agentBackend && root.agentBackend.canStartTask ? "会话待恢复" : "未就绪"
+                                Layout.fillWidth: true
+                                text: taskKind === "message_send" ? "消息发送状态" : root.friendPreflightMode ? "好友表单预检状态" : "好友申请状态"
                                 textFormat: Text.PlainText; color: WxTheme.clTextPrimary
-                                font.family: WxTheme.fontFamily; font.pixelSize: WxTheme.fontSizeSmall
-                                horizontalAlignment: Text.AlignRight; wrapMode: Text.Wrap
+                                font.family: WxTheme.fontFamily; font.pixelSize: WxTheme.fontSizeNormal; font.bold: true
+                                elide: Text.ElideRight
                             }
-                            Text { text: "微信窗口"; textFormat: Text.PlainText; color: WxTheme.clTextSecondary; font.family: WxTheme.fontFamily; font.pixelSize: WxTheme.fontSizeSmall }
-                            Text {
-                                objectName: "taskWindowHealth"
-                                Accessible.role: Accessible.StaticText; Accessible.name: text
+                            GridLayout {
                                 Layout.fillWidth: true; Layout.minimumWidth: 0
-                                text: !root.agentBackend || !root.agentBackend.processDetected ? "未连接"
-                                    : !root.agentBackend.windowResponsive ? "无响应" : root.taskBackend && root.taskBackend.taskWindowReady ? "任务窗口正常"
-                                    : !root.agentBackend.windowEnabled || root.agentBackend.blockingWindow ? "被阻挡"
-                                    : root.agentBackend.canStartTask && !root.agentBackend.automationReady ? "待恢复" : "响应正常"
-                                textFormat: Text.PlainText
-                                color: root.agentBackend && root.agentBackend.windowResponsive
-                                    && ((root.taskBackend && root.taskBackend.taskWindowReady) || (root.agentBackend.windowEnabled && !root.agentBackend.blockingWindow))
-                                    ? WxTheme.clTextPrimary : WxTheme.clDangerNew
-                                font.family: WxTheme.fontFamily; font.pixelSize: WxTheme.fontSizeSmall
-                                horizontalAlignment: Text.AlignRight; wrapMode: Text.Wrap
+                                columns: root.width >= 1000 ? 2 : 1
+                                columnSpacing: 24; rowSpacing: 12
+                                GridView {
+                                    id: stepList
+                                    objectName: "taskStepList"
+                                    readonly property int columns: root.width >= 1000 ? 4 : root.width >= 520 ? 2 : 1
+                                    Layout.fillWidth: true; Layout.minimumWidth: 0
+                                    Layout.preferredHeight: Math.ceil(root.steps.length / columns) * cellHeight
+                                    cellWidth: width / columns; cellHeight: 28
+                                    interactive: false; model: root.steps
+                                    delegate: Item {
+                                        required property int index
+                                        required property var modelData
+                                        objectName: "taskStep-" + index
+                                        width: stepList.cellWidth; height: stepList.cellHeight
+                                        readonly property int activeIndex: root.stepIndex(root.taskBackend ? root.taskBackend.currentStepCode : "")
+                                        readonly property bool completed: activeIndex >= 0 && (index < activeIndex
+                                            || (index === activeIndex && root.taskBackend && root.taskBackend.currentOutcome === "success"))
+                                        readonly property bool activeStep: index === activeIndex
+                                        readonly property bool failedStep: activeStep && root.taskBackend
+                                            && (root.taskBackend.currentOutcome === "error" || root.taskBackend.currentOutcome === "unknown")
+                                        Rectangle {
+                                            objectName: "taskStepConnector-" + index
+                                            x: 5; y: stepNode.y + stepNode.height / 2; width: 1
+                                            height: (index + 1) % stepList.columns === 0 ? stepList.cellHeight : 0
+                                            visible: false
+                                            color: completed ? WxTheme.clSuccessText : WxTheme.clSurfaceBorder
+                                        }
+                                        Rectangle {
+                                            id: stepNode
+                                            objectName: "taskStepNode-" + index
+                                            x: 0; y: 8; width: 11; height: 11; radius: 6
+                                            color: completed ? WxTheme.clSuccessText : failedStep ? WxTheme.clDangerNew : activeStep ? WxTheme.clPrimary : WxTheme.clBgSecondary
+                                            border.width: activeStep || !completed ? 2 : 0
+                                            border.color: failedStep ? WxTheme.clDangerNew : activeStep ? WxTheme.clPrimary : WxTheme.clTextHint
+                                        }
+                                        Text {
+                                            anchors.left: parent.left; anchors.leftMargin: 20; anchors.verticalCenter: parent.verticalCenter; anchors.right: parent.right; anchors.rightMargin: 16
+                                            text: failedStep ? root.taskBackend.currentStepLabel : modelData[1]
+                                            textFormat: Text.PlainText
+                                            Accessible.role: Accessible.StaticText; Accessible.name: text
+                                            elide: Text.ElideRight
+                                            maximumLineCount: 1
+                                            color: failedStep ? WxTheme.clDangerNew : activeStep || completed ? WxTheme.clTextPrimary : WxTheme.clTextHint
+                                            font.family: WxTheme.fontFamily; font.pixelSize: WxTheme.fontSizeSmall; font.bold: activeStep
+                                        }
+                                    }
+                                }
+                                GridLayout {
+                                    objectName: "taskHealthSummary"
+                                    Layout.fillWidth: root.width < 1000; Layout.minimumWidth: 0
+                                    Layout.preferredWidth: root.width >= 1000 ? 240 : -1
+                                    Layout.alignment: Qt.AlignTop
+                                    columns: 2; columnSpacing: 8; rowSpacing: 8
+                                    Text { text: "Agent 进程"; textFormat: Text.PlainText; color: WxTheme.clTextSecondary; font.family: WxTheme.fontFamily; font.pixelSize: WxTheme.fontSizeSmall }
+                                    Text { text: root.agentBackend && root.agentBackend.connected ? "响应正常" : "未连接"; textFormat: Text.PlainText; Layout.fillWidth: true; horizontalAlignment: Text.AlignRight; color: WxTheme.clTextPrimary; font.family: WxTheme.fontFamily; font.pixelSize: WxTheme.fontSizeSmall }
+                                    Text { text: "自动化会话"; textFormat: Text.PlainText; color: WxTheme.clTextSecondary; font.family: WxTheme.fontFamily; font.pixelSize: WxTheme.fontSizeSmall }
+                                    Text {
+                                        objectName: "taskSessionHealth"
+                                        Accessible.role: Accessible.StaticText; Accessible.name: text
+                                        Layout.fillWidth: true; Layout.minimumWidth: 0
+                                        text: root.taskBackend && root.taskBackend.automationStatus ? root.taskBackend.automationStatus
+                                            : root.agentBackend && root.agentBackend.automationReady ? "已就绪 · 第 " + root.agentBackend.sessionGeneration + " 代"
+                                            : root.agentBackend && root.agentBackend.canStartTask ? "会话待恢复" : "未就绪"
+                                        textFormat: Text.PlainText; color: WxTheme.clTextPrimary
+                                        font.family: WxTheme.fontFamily; font.pixelSize: WxTheme.fontSizeSmall
+                                        horizontalAlignment: Text.AlignRight; wrapMode: Text.Wrap
+                                    }
+                                    Text { text: "微信窗口"; textFormat: Text.PlainText; color: WxTheme.clTextSecondary; font.family: WxTheme.fontFamily; font.pixelSize: WxTheme.fontSizeSmall }
+                                    Text {
+                                        objectName: "taskWindowHealth"
+                                        Accessible.role: Accessible.StaticText; Accessible.name: text
+                                        Layout.fillWidth: true; Layout.minimumWidth: 0
+                                        text: !root.agentBackend || !root.agentBackend.processDetected ? "未连接"
+                                            : !root.agentBackend.windowResponsive ? "无响应" : root.taskBackend && root.taskBackend.taskWindowReady ? "任务窗口正常"
+                                            : !root.agentBackend.windowEnabled || root.agentBackend.blockingWindow ? "被阻挡"
+                                            : root.agentBackend.canStartTask && !root.agentBackend.automationReady ? "待恢复" : "响应正常"
+                                        textFormat: Text.PlainText
+                                        color: root.agentBackend && root.agentBackend.windowResponsive
+                                            && ((root.taskBackend && root.taskBackend.taskWindowReady) || (root.agentBackend.windowEnabled && !root.agentBackend.blockingWindow))
+                                            ? WxTheme.clTextPrimary : WxTheme.clDangerNew
+                                        font.family: WxTheme.fontFamily; font.pixelSize: WxTheme.fontSizeSmall
+                                        horizontalAlignment: Text.AlignRight; wrapMode: Text.Wrap
+                                    }
+                                }
                             }
-                        }
-                        Text {
-                            Layout.fillWidth: true; visible: !!(root.taskBackend && root.taskBackend.retryMaxAttempts > 1)
-                            text: root.taskBackend ? "重试决策 " + root.taskBackend.retryAttempt + " / " + root.taskBackend.retryMaxAttempts + " · " + root.taskBackend.retryLevel : ""
-                            textFormat: Text.PlainText; color: WxTheme.clTextSecondary
-                            font.family: WxTheme.fontFamily; font.pixelSize: WxTheme.fontSizeSmall; wrapMode: Text.Wrap
-                        }
-                        Text {
-                            visible: !!(root.taskBackend && root.taskBackend.recoveryHint.length > 0); Layout.fillWidth: true
-                            text: root.taskBackend ? root.taskBackend.recoveryHint : ""
-                            textFormat: Text.PlainText; wrapMode: Text.Wrap; color: WxTheme.clTextSecondary
-                            font.family: WxTheme.fontFamily; font.pixelSize: WxTheme.fontSizeSmall
-                        }
-                        WxButton {
-                            objectName: "taskSafeRetryButton"
-                            Accessible.name: text
-                            visible: root.canSafeRetry; enabled: root.canSafeRetry; text: "安全重试本条"
-                            onClicked: if (root.canSafeRetry) root.taskBackend.retryFailedItem()
-                            Layout.fillWidth: true
-                        }
-                        WxButton {
-                            objectName: "taskDetectRecoveryButton"
-                            Accessible.name: text
-                            visible: !!(root.taskBackend && root.agentBackend && !root.agentBackend.automationReady && !root.taskBackend.taskWindowReady)
-                            text: "检测微信恢复"; enabled: root.canDetectRecovery
-                            onClicked: if (root.canDetectRecovery) root.taskBackend.detectWechatRecovery()
-                            Layout.fillWidth: true
-                        }
-                        WxButton {
-                            objectName: "taskRestartWechatButton"
-                            Accessible.name: text
-                            visible: !!(root.taskBackend && root.taskBackend.wechatRestartAvailable)
-                            enabled: !!(root.taskBackend && !root.taskBackend.active && root.taskBackend.wechatRestartAvailable)
-                            text: "重启微信"
-                            onClicked: if (enabled && root.taskBackend && !root.taskBackend.active && root.taskBackend.wechatRestartAvailable) root.taskBackend.restartWechatAfterFailure()
-                            Layout.fillWidth: true
+                            Text {
+                                Layout.fillWidth: true; visible: !!(root.taskBackend && root.taskBackend.retryMaxAttempts > 1)
+                                text: root.taskBackend ? "重试决策 " + root.taskBackend.retryAttempt + " / " + root.taskBackend.retryMaxAttempts + " · " + root.taskBackend.retryLevel : ""
+                                textFormat: Text.PlainText; color: WxTheme.clTextSecondary
+                                font.family: WxTheme.fontFamily; font.pixelSize: WxTheme.fontSizeSmall; wrapMode: Text.Wrap
+                            }
                         }
                     }
                 }
             }
         }
         Rectangle {
+            id: taskFooter
+            objectName: "taskFooter"
             Layout.fillWidth: true; Layout.preferredHeight: 48
-            color: WxTheme.clBgPrimary; border.color: WxTheme.clSurfaceBorder
+            color: WxTheme.clBgWindow; border.color: WxTheme.clSurfaceBorder
             RowLayout {
-                anchors.fill: parent; anchors.leftMargin: 16; anchors.rightMargin: 16; spacing: 8
+                anchors.fill: parent; anchors.leftMargin: 24; anchors.rightMargin: 24; spacing: 8
                 Text {
                     Layout.fillWidth: true; Layout.minimumWidth: 0
                     text: root.taskBackend && root.taskBackend.active

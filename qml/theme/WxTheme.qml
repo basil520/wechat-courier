@@ -6,28 +6,28 @@ QtObject {
     property bool glassEnabled: true
     property int glassOpacity: 72
 
-    readonly property real glassRatio: Math.max(45, Math.min(90, glassOpacity)) / 100.0
+    readonly property real glassRatio: Math.max(5, Math.min(90, glassOpacity)) / 100.0
     readonly property real glassAlpha: glassEnabled ? glassRatio : 1.0
 
     // ═══════════════════════════════
     //  颜色 — 微信风格
     // ═══════════════════════════════
     readonly property color clPrimary: "#f87c40"
-    readonly property color clPrimaryInk: "#252220"
-    readonly property color clPrimaryHover: "#fa8b54"
-    readonly property color clPrimaryPress: "#eb6c30"
+    readonly property color clPrimaryInk: "#241d19"
+    readonly property color clPrimaryHover: "#fa8d57"
+    readonly property color clPrimaryPress: "#e86a2e"
     readonly property color clAccentText: isDark ? "#f8a174" : "#a94518"
-    readonly property color clBorderStrong: isDark ? "#4b4b54" : "#d4d4dc"
+    readonly property color clBorderStrong: isDark ? "#4a525c" : "#dde2e7"
     readonly property color clBubbleBg: clBgPrimary
     readonly property color clFileCardBg: isDark ? "#24292e" : "#f5f5f5"
     readonly property color clLogOk: isDark ? "#388e3c" : "#2e7d32"
     readonly property color clLogErr: isDark ? "#e53935" : "#c62828"
-    readonly property color clTextPrimary: isDark ? "#eeeeef" : "#25262a"
-    readonly property color clTextSecondary: isDark ? "#a0a0aa" : "#71727b"
-    readonly property color clTextHint: isDark ? "#83838e" : "#8c8d96"
-    readonly property color clBgPrimary: isDark ? "#262629" : "#ffffff"
-    readonly property color clBgSecondary: isDark ? "#222225" : "#f5f5f7"
-    readonly property color clBorder: isDark ? "#39393f" : "#e4e4e9"
+    readonly property color clTextPrimary: isDark ? "#edf0f3" : "#1f242b"
+    readonly property color clTextSecondary: isDark ? "#b0b7c1" : "#67717d"
+    readonly property color clTextHint: isDark ? "#8e98a5" : "#89919d"
+    readonly property color clBgPrimary: isDark ? "#292d32" : "#ffffff"
+    readonly property color clBgSecondary: isDark ? "#25292e" : "#f7f8fa"
+    readonly property color clBorder: isDark ? "#393f47" : "#e5e8ed"
     readonly property color clDivider: clBorder
     readonly property color clWarningBg: isDark ? "#332211" : "#fff3e0"
     readonly property color clTooltipBg: isDark ? "#333311" : "#ffffe0"
@@ -37,10 +37,10 @@ QtObject {
     // ═══════════════════════════════
     //  Phase 2 新增 — 扩展色彩
     // ═══════════════════════════════
-    readonly property color clPrimaryDisabled: isDark ? "#604235" : "#f8c3a9"
-    readonly property color clBgWindow: isDark ? "#202023" : "#f9f9fa"
-    readonly property color clBgHover: isDark ? "#343438" : "#ededf0"
-    readonly property color clBgSelected: isDark ? "#3c2b24" : "#fff2e9"
+    readonly property color clPrimaryDisabled: isDark ? "#363b42" : "#eceff3"
+    readonly property color clBgWindow: isDark ? "#23262a" : "#f4f6f8"
+    readonly property color clBgHover: isDark ? "#363b42" : "#eceff3"
+    readonly property color clBgSelected: isDark ? "#343b44" : "#eff2f5"
     readonly property color clBgInput: clBgPrimary
     readonly property color clBorderFocus: clPrimary
     readonly property color clBubbleTail: clBubbleBg
@@ -62,19 +62,19 @@ QtObject {
     readonly property color clWarningText: isDark ? "#e7bd62" : "#9b6914"
     readonly property color clDangerSoft: isDark ? "#3a2024" : "#fff0f1"
     readonly property color clNeutralSoft: isDark ? "#293139" : "#edf1f4"
-    readonly property color clRowAlternate: isDark ? "#29292c" : "#fafafb"
+    readonly property color clRowAlternate: isDark ? "#25292e" : "#f7f8fa"
+    readonly property color clRiskText: isDark ? "#f49bbb" : "#ac3465"
+    readonly property color clRiskSoft: isDark ? "#432b37" : "#fbeaf1"
 
     // ═══════════════════════════════
     //  Window glass shell tokens
     // ═══════════════════════════════
     readonly property color clWindowTint: glassEnabled
-        ? (isDark ? Qt.rgba(0.086, 0.098, 0.110, glassAlpha)
+        ? (isDark ? Qt.rgba(0.137, 0.149, 0.165, glassAlpha)
                   : Qt.rgba(1.0, 1.0, 1.0, glassAlpha))
         : clBgWindow
-    readonly property color clTitleBarBg: glassEnabled
-        ? (isDark ? Qt.rgba(0.095, 0.118, 0.137, Math.max(0.62, glassAlpha - 0.06))
-                  : Qt.rgba(1.0, 1.0, 1.0, Math.max(0.58, glassAlpha - 0.10)))
-        : clBgPrimary
+    // The window background already supplies the glass tint; do not stack alpha.
+    readonly property color clTitleBarBg: glassEnabled ? "transparent" : clBgWindow
     readonly property color clSurface: clBgPrimary
     readonly property color clSurfaceStrong: clBgPrimary
     readonly property color clInputBg: clBgPrimary
@@ -116,7 +116,7 @@ QtObject {
     //  圆角
     // ═══════════════════════════════
     readonly property int radiusSmall: 4
-    readonly property int radiusMedium: 6
+    readonly property int radiusMedium: 4
     readonly property int radiusLarge: 8
 
     // ═══════════════════════════════

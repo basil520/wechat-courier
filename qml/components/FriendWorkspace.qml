@@ -21,14 +21,39 @@ Item {
     property int contextRow: -1
     property int currentRow: -1
     property int previewRevision: 0
+    property bool contentExpanded: false
+    property bool layoutFocusSuspended: false
+    onContentExpandedChanged: {
+        // Hiding/reflowing configuration is not an intentional editor blur.
+        root.layoutFocusSuspended = true;
+        var editor = root.activeCellEditor;
+        Qt.callLater(function () {
+            root.refreshTableLayout();
+            if (editor && editor.editing && !root.interactionLocked)
+                editor.resumeFocus();
+            Qt.callLater(function () { root.layoutFocusSuspended = false; });
+        });
+    }
     readonly property int tableRowHeight: 40
-    readonly property var columnWidths: TableWidths.expand([44, 60, 112, 186, 126, 240, 180, 110], friendTable.width, 1158, [2, 3, 5, 6])
+    readonly property var columnWidths: TableWidths.expand([44, 60, 112, 186, 126, 240, 180, 110], friendTable.width, 1158, [0, 1, 2, 3, 4, 5, 6, 7])
     readonly property int tableContentWidth: columnWidths.reduce(function (sum, value) {
         return sum + value;
     }, 0)
     property var activeCellEditor: null
     property var activeTextMenu: null
     property int currentFieldIndex: 0
+    function keepActiveEditorVisible() {
+        var editor = root.activeCellEditor;
+        if (!editor || !editor.editing || root.interactionLocked || !root.visible || friendTable.height <= 0)
+            return;
+        // Fixed-height rows let us adjust before TableView can pool the focused row.
+        var rowTop = editor.mapToItem(friendTable.contentItem, 0, 0).y - editor.y;
+        var scrollbar = friendTable.ScrollBar.horizontal;
+        var viewportHeight = Math.max(root.tableRowHeight, friendTable.height - (scrollbar.visible ? scrollbar.height : 0));
+        var minimumOffset = Math.max(0, rowTop + root.tableRowHeight - viewportHeight);
+        friendTable.cancelFlick();
+        friendTable.contentY = Math.max(minimumOffset, Math.min(friendTable.contentY, rowTop));
+    }
     function refreshTableLayout() {
         if (root.visible) {
             friendTable.forceLayout();
@@ -37,10 +62,20 @@ Item {
     }
     onColumnWidthsChanged: Qt.callLater(root.refreshTableLayout)
     onVisibleChanged: {
-        if (visible)
-            Qt.callLater(root.refreshTableLayout);
-        else
+        if (visible) {
+            var editor = root.activeCellEditor;
+            Qt.callLater(function () {
+                if (!root.visible)
+                    return;
+                root.keepActiveEditorVisible();
+                root.refreshTableLayout();
+                if (editor && root.activeCellEditor === editor && editor.editing && editor.visible && !root.interactionLocked)
+                    editor.resumeFocus();
+            });
+        } else {
             friendPreviewDialog.close();
+            friendRangePopup.close();
+        }
     }
     readonly property var currentPreview: {
         var revision = previewRevision;
@@ -150,6 +185,7 @@ Item {
             friendContextMenu.close();
             friendSubmitConfirmDialog.close();
             friendPreviewDialog.close();
+            friendRangePopup.close();
         }
     }
 
@@ -204,14 +240,14 @@ Item {
 
     function commitCellEdit() {
         if (root.activeCellEditor)
-            root.activeCellEditor.commitEdit();
+            root.activeCellEditor.commitEdit(undefined, true);
     }
 
     function activateEditor(editor, fieldIndex) {
         if (root.interactionLocked)
             return false;
         if (root.activeCellEditor && root.activeCellEditor !== editor)
-            root.activeCellEditor.commitEdit();
+            root.activeCellEditor.commitEdit(undefined, true);
         root.activeCellEditor = editor;
         root.currentRow = editor.modelRow;
         root.currentFieldIndex = fieldIndex;
@@ -252,6 +288,30 @@ Item {
         root.activeTextMenu.popup();
     }
 
+    function selectFriendRange() {
+        if (!root.friendBackend || root.interactionLocked)
+            return;
+        if (root.friendBackend.model.selectRange(rangeStart.acceptableInput ? Number(rangeStart.text) : 0,
+                                                rangeEnd.acceptableInput ? Number(rangeEnd.text) : 0))
+            friendRangePopup.close();
+    }
+
+    component LayoutSafeRelationshipSelector: FriendRelationshipSelector {
+        Component.onCompleted: contentItem.persistentSelection = Qt.binding(function () { return cellMode && editing; });
+        function commitEdit(value, explicit) {
+            if ((!explicit && (root.layoutFocusSuspended || !visible)) || (cellMode && !editing))
+                return;
+            var result = value === undefined ? editText.trim() || "无" : value;
+            var changed = result !== (choice || "无");
+            editing = false;
+            popup.close();
+            if (enabled && changed)
+                chosen(result);
+            editText = choice || "无";
+            editEnded();
+        }
+    }
+
     component FriendIconButton: ToolButton {
         id: iconButton
         property string tooltipText: ""
@@ -263,7 +323,7 @@ Item {
         hoverEnabled: true
         opacity: enabled ? 1 : 0.45
         background: Rectangle {
-            radius: 6
+            radius: WxTheme.radiusSmall
             color: iconButton.down || iconButton.hovered ? WxTheme.clBgHover : "transparent"
             border.width: iconButton.visualFocus ? 1 : 0
             border.color: WxTheme.clBorderFocus
@@ -315,6 +375,7 @@ Item {
         readOnly: !editing
         enabled: !root.interactionLocked
         selectByMouse: editing
+        persistentSelection: editing
         implicitHeight: 36
         font.family: WxTheme.fontFamily
         font.pixelSize: WxTheme.fontSizeNormal
@@ -362,7 +423,7 @@ Item {
             if (activeFocus) {
                 root.currentRow = modelRow;
                 root.currentFieldIndex = fieldIndex;
-            } else if (editing && !cellEditor.ContextMenu.menu.visible)
+            } else if (editing && root.visible && !root.layoutFocusSuspended && !cellEditor.ContextMenu.menu.visible)
                 commitEdit();
         }
         Keys.priority: Keys.BeforeItem
@@ -409,7 +470,7 @@ Item {
                     id: friendHeader
                     objectName: "friendHeader"
                     Layout.fillWidth: true
-                    Layout.preferredHeight: 72
+                    Layout.preferredHeight: 80
                     RowLayout {
                         anchors.fill: parent
                         anchors.leftMargin: 24
@@ -462,10 +523,9 @@ Item {
                 Rectangle {
                     id: friendTools
                     objectName: "friendTools"
-                    readonly property bool compact: width - 48 < 1040
-                    readonly property string notice: root.friendBackend ? root.friendBackend.model.selectionError || root.friendBackend.model.importError || root.friendBackend.model.importWarning || "" : ""
+                    readonly property string notice: root.friendBackend ? root.friendBackend.model.importError || root.friendBackend.model.importWarning || "" : ""
                     Layout.fillWidth: true
-                    Layout.preferredHeight: (compact ? 96 : 56) + (notice ? 24 : 0)
+                    Layout.preferredHeight: 56 + (notice ? importNotice.implicitHeight + 4 : 0)
                     color: WxTheme.clBgPrimary
                     Rectangle {
                         anchors.top: parent.top
@@ -486,14 +546,10 @@ Item {
                         anchors.topMargin: 10
                         anchors.bottomMargin: 10
                         spacing: 4
-                        GridLayout {
+                        RowLayout {
                             Layout.fillWidth: true
-                            columns: friendTools.compact ? 2 : 3
-                            columnSpacing: 16
-                            rowSpacing: 4
+                            spacing: 16
                             RowLayout {
-                                Layout.row: 0
-                                Layout.column: 0
                                 spacing: 12
                                 Text {
                                     text: root.friendBackend ? "共 " + root.friendBackend.model.count + " 条" : "共 0 条"
@@ -515,126 +571,52 @@ Item {
                                     font.pixelSize: 12
                                 }
                             }
-                            RowLayout {
-                                Layout.row: 0
-                                Layout.column: friendTools.compact ? 1 : 2
+                            Item {
                                 Layout.fillWidth: true
-                                spacing: 12
-                                Item {
-                                    Layout.fillWidth: true
-                                }
-                                Text {
-                                    objectName: "friendSelectionCount"
-                                    text: root.friendBackend ? "已选择 " + root.friendBackend.model.selectedCount + " / " + root.friendBackend.batchLimit : "已选择 0 / 100"
-                                    color: WxTheme.clTextPrimary
-                                    font.family: WxTheme.fontFamily
-                                    font.pixelSize: WxTheme.fontSizeSmall
-                                    font.weight: Font.Medium
-                                }
-                                FriendIconButton {
-                                    objectName: "clearFriendTableButton"
-                                    Accessible.name: "清空表格"
-                                    text: ""
-                                    icon.source: "../icons/trash.svg"
-                                    tooltipText: "清空表格"
-                                    enabled: root.friendBackend && root.friendBackend.model.count > 0 && !root.interactionLocked
-                                    onClicked: {
-                                        if (!root.interactionLocked)
-                                            root.clearFriendTable();
-                                    }
-                                }
                             }
-                            RowLayout {
-                                Layout.row: friendTools.compact ? 1 : 0
-                                Layout.column: friendTools.compact ? 0 : 1
-                                Layout.columnSpan: friendTools.compact ? 2 : 1
-                                spacing: 8
-                                Text {
-                                    text: "序号"
-                                    color: WxTheme.clTextSecondary
-                                    font.family: WxTheme.fontFamily
-                                    font.pixelSize: 12
-                                }
-                                WxTextField {
-                                    id: rangeStart
-                                    objectName: "friendRangeStart"
-                                    Accessible.name: objectName
-                                    Layout.preferredWidth: 64
-                                    text: "1"
-                                    enabled: !root.interactionLocked
-                                    validator: IntValidator {
-                                        bottom: 1
-                                        top: 1000000
-                                    }
-                                    selectByMouse: true
-                                }
-                                Text {
-                                    text: "至"
-                                    color: WxTheme.clTextHint
-                                    font.family: WxTheme.fontFamily
-                                    font.pixelSize: 12
-                                }
-                                WxTextField {
-                                    id: rangeEnd
-                                    objectName: "friendRangeEnd"
-                                    Accessible.name: objectName
-                                    Layout.preferredWidth: 64
-                                    text: String(root.friendBackend ? Math.max(1, Math.min(root.friendBackend.model.count, root.friendBackend.batchLimit)) : 1)
-                                    enabled: !root.interactionLocked
-                                    validator: IntValidator {
-                                        bottom: 1
-                                        top: 1000000
-                                    }
-                                    selectByMouse: true
-                                }
-                                WxButton {
-                                    objectName: "selectFriendRangeButton"
-                                    Accessible.name: objectName
-                                    text: "选择区间"
-                                    iconName: "check"
-                                    enabled: !!root.friendBackend && !root.interactionLocked
-                                    onClicked: root.friendBackend.model.selectRange(rangeStart.acceptableInput ? Number(rangeStart.text) : 0, rangeEnd.acceptableInput ? Number(rangeEnd.text) : 0)
-                                }
-                                WxButton {
-                                    objectName: "clearFriendSelectionButton"
-                                    text: "清除选择"
-                                    quiet: true
-                                    enabled: !!root.friendBackend && !root.interactionLocked
-                                    onClicked: root.friendBackend.model.clearSelection()
-                                }
-                                Item {
-                                    Layout.fillWidth: true
-                                }
+                            WxButton {
+                                objectName: "friendRangeToggleButton"
+                                text: "选择区间"
+                                iconName: "select_all"
+                                enabled: !!root.friendBackend && !root.interactionLocked
+                                onClicked: friendRangePopup.open()
+                            }
+                            Text {
+                                objectName: "friendSelectionCount"
+                                text: root.friendBackend ? "已选择 " + root.friendBackend.model.selectedCount + " / " + root.friendBackend.batchLimit : "已选择 0 / 100"
+                                color: WxTheme.clTextPrimary
+                                font.family: WxTheme.fontFamily
+                                font.pixelSize: 12
+                                font.weight: Font.DemiBold
+                            }
+                            FriendIconButton {
+                                objectName: "clearFriendTableButton"
+                                Accessible.name: "清空表格"
+                                text: ""
+                                icon.source: "../icons/trash.svg"
+                                tooltipText: "清空表格"
+                                enabled: root.friendBackend && root.friendBackend.model.count > 0 && !root.interactionLocked
+                                onClicked: root.clearFriendTable()
                             }
                         }
                         Text {
+                            id: importNotice
                             Layout.fillWidth: true
                             visible: friendTools.notice.length > 0
                             text: friendTools.notice
-                            elide: Text.ElideRight
-                            color: root.friendBackend && (root.friendBackend.model.selectionError || root.friendBackend.model.importError) ? WxTheme.clDangerNew : WxTheme.clWarningText
+                            textFormat: Text.PlainText
+                            wrapMode: Text.Wrap
+                            color: root.friendBackend && root.friendBackend.model.importError ? WxTheme.clDangerNew : WxTheme.clWarningText
                             font.family: WxTheme.fontFamily
                             font.pixelSize: 12
-                            WxToolTip {
-                                visible: rangeErrorHover.containsMouse && text.length > 0
-                                text: rangeErrorHover.parent.text
-                            }
-                            MouseArea {
-                                id: rangeErrorHover
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                acceptedButtons: Qt.NoButton
-                            }
                         }
                     }
                 }
 
                 Rectangle {
                     Layout.fillWidth: true
-                    Layout.leftMargin: 24
-                    Layout.rightMargin: 24
-                    Layout.preferredHeight: 36
-                    color: WxTheme.clBgSecondary
+                    Layout.preferredHeight: 40
+                    color: WxTheme.clBgWindow
                     clip: true
                     Row {
                         objectName: "friendTableHeaderContent"
@@ -648,7 +630,7 @@ Item {
                                 required property int index
                                 required property string modelData
                                 width: root.columnWidths[index]
-                                height: 36
+                                height: 40
                                 leftPadding: 8
                                 verticalAlignment: Text.AlignVCenter
                                 text: modelData
@@ -664,8 +646,6 @@ Item {
                 Item {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                    Layout.leftMargin: 24
-                    Layout.rightMargin: 24
                     Rectangle {
                         anchors.fill: parent
                         color: WxTheme.clBgPrimary
@@ -676,6 +656,7 @@ Item {
                         anchors.fill: parent
                         clip: true
                         model: root.friendBackend ? root.friendBackend.model : null
+                        onHeightChanged: root.keepActiveEditorVisible()
                         contentWidth: root.tableContentWidth
                         columnWidthProvider: function (column) {
                             return root.tableContentWidth;
@@ -708,7 +689,8 @@ Item {
                             readonly property var editors: [nameEditor, accountEditor, relationshipEditor, greetingEditor]
                             implicitWidth: root.tableContentWidth
                             implicitHeight: root.tableRowHeight
-                            color: riskStoppedRow || !valid ? WxTheme.clDangerSoft : root.currentRow === row || rowHover.hovered ? WxTheme.clBgHover : row % 2 ? WxTheme.clRowAlternate : WxTheme.clBgPrimary
+                            color: riskStoppedRow ? WxTheme.clRiskSoft : !valid || status === "error" ? WxTheme.clDangerSoft
+                                : selected ? WxTheme.clBgSelected : rowHover.hovered ? WxTheme.clBgWindow : WxTheme.clBgPrimary
                             HoverHandler {
                                 id: rowHover
                             }
@@ -724,15 +706,15 @@ Item {
                             Rectangle {
                                 width: 3
                                 height: parent.height
-                                visible: parent.riskStoppedRow || root.currentRow === friendRow.row
-                                color: parent.riskStoppedRow ? WxTheme.clDangerNew : WxTheme.clPrimary
+                                visible: parent.riskStoppedRow || !friendRow.valid || root.currentRow === friendRow.row
+                                color: parent.riskStoppedRow ? WxTheme.clRiskText : !friendRow.valid ? WxTheme.clDangerNew : WxTheme.clTextSecondary
                             }
                             Rectangle {
                                 anchors.left: parent.left
                                 anchors.right: parent.right
                                 anchors.bottom: parent.bottom
                                 height: 1
-                                color: WxTheme.clSurfaceBorder
+                                color: WxTheme.clDivider
                             }
                             Row {
                                 anchors.fill: parent
@@ -755,7 +737,7 @@ Item {
                                     height: root.tableRowHeight
                                     leftPadding: 8
                                     verticalAlignment: Text.AlignVCenter
-                                    color: riskStoppedRow ? WxTheme.clDangerNew : WxTheme.clTextSecondary
+                                    color: riskStoppedRow ? WxTheme.clRiskText : WxTheme.clTextSecondary
                                     font.family: WxTheme.fontFamily
                                     font.pixelSize: WxTheme.fontSizeNormal
                                 }
@@ -783,7 +765,7 @@ Item {
                                     fieldName: "account"
                                     committedText: account
                                 }
-                                FriendRelationshipSelector {
+                                LayoutSafeRelationshipSelector {
                                     id: relationshipEditor
                                     objectName: "friendRelationshipSelector"
                                     Accessible.name: "好友后缀"
@@ -859,14 +841,14 @@ Item {
                                         width: Math.min(parent.width - 12, statusText.implicitWidth + 18)
                                         height: 24
                                         radius: WxTheme.radiusSmall
-                                        color: riskStoppedRow || !valid || status === "error" ? WxTheme.clDangerSoft : status === "working" ? WxTheme.clInfoSoft : status === "success" ? WxTheme.clSuccessSoft : status === "unknown" ? WxTheme.clWarningSoft : WxTheme.clNeutralSoft
+                                        color: riskStoppedRow ? WxTheme.clRiskSoft : !valid || status === "error" ? WxTheme.clDangerSoft : status === "working" ? WxTheme.clInfoSoft : status === "success" ? WxTheme.clSuccessSoft : status === "unknown" ? WxTheme.clWarningSoft : "transparent"
                                         Text {
                                             id: statusText
                                             anchors.centerIn: parent
                                             width: parent.width - 12
                                             text: riskStoppedRow ? (root.taskBackend.riskStopKind === "friend_frequency" ? "频繁限制" : "风控停止") : !valid ? error : status === "working" ? "执行中" : status === "success" ? (root.taskBackend && root.taskBackend.acceptanceEnabled ? "预检完成" : "已提交") : status === "error" ? "执行异常" : status === "unknown" ? "结果未知" : status === "stopped" ? "未执行" : (root.taskBackend && root.taskBackend.acceptanceEnabled ? "预检通过" : "待提交")
                                             elide: Text.ElideRight
-                                            color: !valid || status === "error" ? WxTheme.clDangerNew : status === "working" ? WxTheme.clInfo : status === "success" ? WxTheme.clSuccessText : status === "unknown" ? WxTheme.clWarningText : WxTheme.clTextSecondary
+                                            color: riskStoppedRow ? WxTheme.clRiskText : !valid || status === "error" ? WxTheme.clDangerNew : status === "working" ? WxTheme.clInfo : status === "success" ? WxTheme.clSuccessText : status === "unknown" ? WxTheme.clWarningText : WxTheme.clTextSecondary
                                             font.family: WxTheme.fontFamily
                                             font.pixelSize: WxTheme.fontSizeTiny
                                             font.bold: true
@@ -941,7 +923,71 @@ Item {
                 }
 
                 Rectangle {
+                    objectName: "friendComposeSummary"
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 40
+                    color: WxTheme.clBgPrimary
+                    Rectangle {
+                        anchors.top: parent.top
+                        width: parent.width
+                        height: 1
+                        color: WxTheme.clDivider
+                    }
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: 24
+                        anchors.rightMargin: 24
+                        spacing: 12
+                        WxButton {
+                            objectName: "friendContentToggleButton"
+                            text: "申请内容"
+                            iconName: "arrow_down"
+                            quiet: true
+                            font.pixelSize: 12
+                            focusPolicy: Qt.NoFocus
+                            Accessible.name: root.contentExpanded ? "收起申请内容配置" : "展开申请内容配置"
+                            Accessible.checkable: true
+                            Accessible.checked: root.contentExpanded
+                            onClicked: root.contentExpanded = !root.contentExpanded
+                        }
+                        Text {
+                            objectName: "friendCurrentAccount"
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                            text: root.currentRow < 0 ? "未定位记录" : "第 " + (root.currentRow + 1) + " 行 · " + root.currentAccount
+                            textFormat: Text.PlainText
+                            color: WxTheme.clTextSecondary
+                            font.family: WxTheme.fontFamily
+                            font.pixelSize: 12
+                            elide: Text.ElideRight
+                            WxToolTip {
+                                visible: currentAccountHover.containsMouse
+                                text: currentAccountHover.parent.text
+                            }
+                            MouseArea {
+                                id: currentAccountHover
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                acceptedButtons: Qt.NoButton
+                            }
+                        }
+                        FriendIconButton {
+                            objectName: "friendFullPreviewButton"
+                            text: ""
+                            icon.source: "../icons/info.svg"
+                            icon.color: "transparent"
+                            tooltipText: "查看完整申请内容"
+                            Accessible.name: "查看完整申请内容"
+                            enabled: root.currentRow >= 0 && !root.interactionLocked
+                            onClicked: friendPreviewDialog.open()
+                        }
+                    }
+                }
+
+                Rectangle {
                     id: friendCompose
+                    objectName: "friendComposePanel"
+                    visible: root.contentExpanded
                     Layout.fillWidth: true
                     Layout.preferredHeight: composeLayout.implicitHeight + 24
                     color: WxTheme.clBgPrimary
@@ -988,7 +1034,8 @@ Item {
                                 font.family: WxTheme.fontFamily
                                 font.pixelSize: 12
                             }
-                            FriendRelationshipSelector {
+                            LayoutSafeRelationshipSelector {
+                                id: globalRelationshipSelector
                                 objectName: "globalRelationshipSelector"
                                 Layout.preferredWidth: 140
                                 allowGlobal: false
@@ -1034,37 +1081,6 @@ Item {
                             }
                             Item {
                                 Layout.fillWidth: true
-                            }
-                            Text {
-                                objectName: "friendCurrentAccount"
-                                Layout.minimumWidth: 0
-                                Layout.maximumWidth: friendCompose.width * 0.4
-                                text: root.currentRow < 0 ? "未定位记录" : "第 " + (root.currentRow + 1) + " 行 · " + root.currentAccount
-                                textFormat: Text.PlainText
-                                color: WxTheme.clTextSecondary
-                                font.family: WxTheme.fontFamily
-                                font.pixelSize: 12
-                                elide: Text.ElideRight
-                                WxToolTip {
-                                    visible: currentAccountHover.containsMouse
-                                    text: currentAccountHover.parent.text
-                                }
-                                MouseArea {
-                                    id: currentAccountHover
-                                    anchors.fill: parent
-                                    hoverEnabled: true
-                                    acceptedButtons: Qt.NoButton
-                                }
-                            }
-                            FriendIconButton {
-                                objectName: "friendFullPreviewButton"
-                                text: ""
-                                icon.source: "../icons/info.svg"
-                                icon.color: "transparent"
-                                tooltipText: "查看完整申请内容"
-                                Accessible.name: "查看完整申请内容"
-                                enabled: root.currentRow >= 0 && !root.interactionLocked
-                                onClicked: friendPreviewDialog.open()
                             }
                         }
                         Item {
@@ -1127,8 +1143,8 @@ Item {
                     id: friendActionBar
                     objectName: "friendActionBar"
                     Layout.fillWidth: true
-                    Layout.preferredHeight: 64
-                    color: WxTheme.clBgPrimary
+                    Layout.preferredHeight: root.height <= 720 ? 56 : 64
+                    color: WxTheme.clBgWindow
                     Rectangle {
                         anchors.top: parent.top
                         width: parent.width
@@ -1151,7 +1167,7 @@ Item {
                                 text: root.taskBackend && root.taskBackend.error ? root.taskBackend.error : "等待开始"
                                 color: root.taskBackend && root.taskBackend.error ? WxTheme.clDangerNew : WxTheme.clTextPrimary
                                 font.family: WxTheme.fontFamily
-                                font.pixelSize: WxTheme.fontSizeSmall
+                                font.pixelSize: 14
                                 font.bold: true
                                 elide: Text.ElideRight
                                 WxToolTip {
@@ -1167,7 +1183,7 @@ Item {
                             }
                             Text {
                                 Layout.fillWidth: true
-                                text: root.friendBackend ? "请求间隔 " + root.friendBackend.intervalMin + "–" + root.friendBackend.intervalMax + " 秒" + (!root.friendSubmitAvailable ? " · Agent 提交能力不可用" : root.appBackend && root.appBackend.agent.canStartTask && !root.appBackend.agent.automationReady ? " · 会话待恢复" : "") : "随机间隔 15–30 秒"
+                                text: root.friendBackend ? "每批最多 " + root.friendBackend.batchLimit + " 人 · 间隔 " + root.friendBackend.intervalMin + "–" + root.friendBackend.intervalMax + " 秒" + (!root.friendSubmitAvailable ? " · Agent 提交能力不可用" : root.appBackend && root.appBackend.agent.canStartTask && !root.appBackend.agent.automationReady ? " · 会话待恢复" : "") : "随机间隔 15–30 秒"
                                 color: WxTheme.clTextHint
                                 font.family: WxTheme.fontFamily
                                 font.pixelSize: WxTheme.fontSizeTiny
@@ -1216,6 +1232,133 @@ Item {
     }
 
     Popup {
+        id: friendRangePopup
+        objectName: "friendRangePopup"
+        parent: root
+        width: Math.min(560, root.width - 48)
+        x: root.width - width - 24
+        y: 96
+        padding: 20
+        modal: true
+        dim: true
+        focus: true
+        z: 1001
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        onOpened: {
+            rangeStart.forceActiveFocus();
+            rangeStart.selectAll();
+        }
+        background: Rectangle {
+            color: WxTheme.clBgPrimary
+            radius: WxTheme.radiusSmall
+            border.color: WxTheme.clBorderStrong
+        }
+        contentItem: ColumnLayout {
+            spacing: 12
+            RowLayout {
+                Layout.fillWidth: true
+                Text {
+                    Layout.fillWidth: true
+                    text: "选择区间"
+                    color: WxTheme.clTextPrimary
+                    font.family: WxTheme.fontFamily
+                    font.pixelSize: 14
+                    font.weight: Font.DemiBold
+                }
+                FriendIconButton {
+                    objectName: "friendRangeCloseButton"
+                    icon.source: "../icons/close.svg"
+                    tooltipText: "关闭区间选择"
+                    Accessible.name: "关闭区间选择"
+                    onClicked: friendRangePopup.close()
+                }
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 12
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 4
+                    Text {
+                        text: "起始序号"
+                        color: WxTheme.clTextSecondary
+                        font.family: WxTheme.fontFamily
+                        font.pixelSize: 12
+                    }
+                    WxTextField {
+                        id: rangeStart
+                        objectName: "friendRangeStart"
+                        Accessible.name: objectName
+                        Layout.fillWidth: true
+                        text: "1"
+                        enabled: !root.interactionLocked
+                        validator: IntValidator { bottom: 1; top: 1000000 }
+                        selectByMouse: true
+                        onAccepted: root.selectFriendRange()
+                    }
+                }
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 4
+                    Text {
+                        text: "结束序号"
+                        color: WxTheme.clTextSecondary
+                        font.family: WxTheme.fontFamily
+                        font.pixelSize: 12
+                    }
+                    WxTextField {
+                        id: rangeEnd
+                        objectName: "friendRangeEnd"
+                        Accessible.name: objectName
+                        Layout.fillWidth: true
+                        text: "1"
+                        Component.onCompleted: text = String(root.friendBackend ? Math.max(1, Math.min(root.friendBackend.model.count, root.friendBackend.batchLimit)) : 1)
+                        enabled: !root.interactionLocked
+                        validator: IntValidator { bottom: 1; top: 1000000 }
+                        selectByMouse: true
+                        onAccepted: root.selectFriendRange()
+                    }
+                }
+            }
+            Text {
+                objectName: "friendRangeFeedback"
+                Layout.fillWidth: true
+                text: root.friendBackend ? root.friendBackend.model.selectionError : ""
+                visible: text.length > 0
+                textFormat: Text.PlainText
+                wrapMode: Text.Wrap
+                color: WxTheme.clDangerNew
+                font.family: WxTheme.fontFamily
+                font.pixelSize: 12
+                Accessible.role: Accessible.AlertMessage
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 12
+                WxButton {
+                    objectName: "clearFriendSelectionButton"
+                    text: "清除选择"
+                    quiet: true
+                    enabled: !!root.friendBackend && !root.interactionLocked
+                    onClicked: {
+                        if (root.friendBackend && !root.interactionLocked)
+                            root.friendBackend.model.clearSelection();
+                    }
+                }
+                Item { Layout.fillWidth: true }
+                WxButton {
+                    objectName: "selectFriendRangeButton"
+                    Accessible.name: objectName
+                    text: "选择区间"
+                    iconName: "check"
+                    enabled: !!root.friendBackend && !root.interactionLocked
+                    onClicked: root.selectFriendRange()
+                }
+            }
+        }
+    }
+
+    Popup {
         id: friendPreviewDialog
         objectName: "friendPreviewDialog"
         parent: root
@@ -1231,7 +1374,7 @@ Item {
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
         background: Rectangle {
             color: WxTheme.clBgPrimary
-            radius: 8
+            radius: WxTheme.radiusSmall
             border.color: WxTheme.clBorderStrong
         }
         contentItem: ColumnLayout {

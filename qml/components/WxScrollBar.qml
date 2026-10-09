@@ -8,6 +8,7 @@ ScrollBar {
     implicitWidth: 10
     implicitHeight: 10
     minimumSize: 0.08
+    visible: size < 1 && policy !== ScrollBar.AlwaysOff
     contentItem: Rectangle {
         implicitWidth: 4; implicitHeight: 4; radius: 2
         color: root.pressed ? WxTheme.clPrimary : root.hovered ? WxTheme.clTextSecondary : WxTheme.clBorderStrong

@@ -403,7 +403,7 @@ class BackendController(QObject):
             numeric = int(value)
         except (TypeError, ValueError):
             numeric = 72
-        return max(45, min(90, numeric))
+        return max(5, min(90, numeric))
 
     # ═══════════════════════════════════════
     #  预览

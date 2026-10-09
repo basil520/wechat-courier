@@ -22,7 +22,7 @@ TestCase {
         compare(field.height, 36)
         compare(stepper.height, 36)
         compare(combo.height, 36)
-        compare(primary.foreground, "#252220")
+        compare(primary.foreground, "#241d19")
     }
     function test_stepper_mouse_and_keyboard() {
         stepper.value = 100

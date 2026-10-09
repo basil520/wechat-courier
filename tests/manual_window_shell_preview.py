@@ -140,7 +140,7 @@ ApplicationWindow {
                     "active": window.isActive()}
 
         for dark in (False, True):
-            for glass, opacity in ((True, 45), (True, 72), (True, 90), (False, 72)):
+            for glass, opacity in ((True, 5), (True, 45), (True, 72), (True, 90), (False, 72)):
                 script(f"WxTheme.isDark = {str(dark).lower()}; "
                        f"WxTheme.glassEnabled = {str(glass).lower()}; WxTheme.glassOpacity = {opacity}")
                 if prototype:

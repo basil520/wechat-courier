@@ -27,7 +27,7 @@ ComboBox {
         x: root.width - width - 10; y: (root.height - height) / 2
         iconSize: 16; iconSource: "../icons/arrow_down.svg"; iconColor: WxTheme.clTextSecondary; hoverScale: false
     }
-    background: Rectangle { radius: 6; color: WxTheme.clFieldFill; border.color: root.activeFocus ? WxTheme.clBorderFocus : root.hovered ? WxTheme.clTextSecondary : WxTheme.clBorderStrong }
+    background: Rectangle { radius: WxTheme.radiusMedium; color: WxTheme.clFieldFill; border.color: root.activeFocus ? WxTheme.clBorderFocus : root.hovered ? WxTheme.clTextSecondary : WxTheme.clBorderStrong }
     delegate: ItemDelegate {
         width: root.width
         height: 36
@@ -40,7 +40,7 @@ ComboBox {
     popup: Popup {
         y: root.height + 4; width: root.width; padding: 4
         implicitHeight: Math.min(contentItem.implicitHeight + 8, 260)
-        background: Rectangle { radius: 6; color: WxTheme.clBgPrimary; border.color: WxTheme.clBorderStrong }
+        background: Rectangle { radius: WxTheme.radiusMedium; color: WxTheme.clBgPrimary; border.color: WxTheme.clBorderStrong }
         contentItem: ListView {
             clip: true; implicitHeight: contentHeight
             model: root.popup.visible ? root.delegateModel : null

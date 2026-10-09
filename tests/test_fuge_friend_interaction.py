@@ -85,35 +85,76 @@ def exercise(scenario):
             _type(view, text)
             QTest.qWait(30)
 
+        def open_content():
+            if not root.property("contentExpanded"):
+                click(root.findChild(QQuickItem, "friendContentToggleButton"))
+            assert root.property("contentExpanded") is True
+            assert root.findChild(QQuickItem, "globalFriendGreetingField").isVisible()
+            assert root.findChild(QQuickItem, "globalRelationshipSelector").isVisible()
+
+        def open_range():
+            click(root.findChild(QQuickItem, "friendRangeToggleButton"))
+            popup = root.findChild(QObject, "friendRangePopup")
+            assert popup is not None and popup.property("opened")
+            assert popup.property("modal") and popup.property("focus")
+            assert root.findChild(QQuickItem, "friendRangeStart").isVisible()
+            assert root.findChild(QQuickItem, "friendRangeEnd").isVisible()
+            return popup
+
+        def close_range():
+            click(root.findChild(QQuickItem, "friendRangeCloseButton"))
+            assert not root.findChild(QObject, "friendRangePopup").property("opened")
+
+        if scenario in ("drafts", "relationship", "visual_preview"):
+            open_content()
+
         name = field("friendNameField")
         account = field("friendAccountField")
         greeting = field("friendGreetingField")
         relationship = field("friendRelationshipSelector")
         if scenario == "visual_layout":
             toolbar = root.findChild(QQuickItem, "friendTools")
-            assert toolbar is not None, "statistics and range must share a responsive toolbar"
+            assert toolbar is not None, "statistics and the range command must share a compact toolbar"
             header = root.findChild(QQuickItem, "friendHeader")
-            assert header is not None and abs(header.height() - 72) <= 1
-            controls = [root.findChild(QQuickItem, key) for key in (
+            assert header is not None and abs(header.height() - 80) <= 1
+            range_controls = [root.findChild(QQuickItem, key) for key in (
                 "friendRangeStart", "friendRangeEnd", "selectFriendRangeButton",
-                "clearFriendSelectionButton", "friendSelectionCount", "clearFriendTableButton")]
-            assert all(control is not None for control in controls)
+                "clearFriendSelectionButton")]
+            toolbar_controls = [root.findChild(QQuickItem, key) for key in (
+                "friendRangeToggleButton", "friendSelectionCount", "clearFriendTableButton")]
+            assert all(control is not None for control in range_controls + toolbar_controls)
+            assert not root.property("contentExpanded")
+            assert not root.findChild(QQuickItem, "globalFriendGreetingField").isVisible()
+            assert all(not control.isVisible() for control in range_controls)
             for width in (1280, 1040, 1039, 744, 896, 1104):
                 view.resize(width, 630)
                 QTest.qWait(100)
-                assert toolbar.property("compact") == (width - 48 < 1040)
-                positions = [item.mapToScene(QPoint(0, 0)) for item in controls]
+                assert toolbar.height() == 56
+                centers = [control.mapToScene(QPoint(0, round(control.height() / 2))).y()
+                           for control in toolbar_controls]
+                assert max(centers) - min(centers) <= 1
+                popup = open_range()
+                assert popup.property("width") == min(560, width - 48)
+                assert popup.property("x") + popup.property("width") == width - 24
+                assert popup.property("y") == 96
+                positions = [item.mapToScene(QPoint(0, 0)) for item in range_controls]
                 assert abs(positions[0].y() - positions[1].y()) <= 1
-                if not toolbar.property("compact"):
-                    assert max(p.y() for p in positions) - min(p.y() for p in positions) < 12
-                for item, point in zip(controls, positions):
+                for item in range_controls + toolbar_controls:
+                    point = item.mapToScene(QPoint(0, 0))
                     assert 24 <= point.x() <= width - item.width() - 23, item.objectName()
                     assert 0 <= point.y() <= 630 - item.height(), item.objectName()
-                assert table.height() >= 180, (width, table.height())
-            for control in controls[:4]:
+                assert table.height() >= 6 * 40 + 10, (width, table.height())
+                close_range()
+                assert friends.model.selectedCount == 0, "opening the range editor must not select records"
+            for control in range_controls:
                 assert control.height() == 36
             assert root.findChild(QQuickItem, "clearFriendTableButton").property("text") == ""
             assert root.findChild(QQuickItem, "friendActionBar").height() <= 72
+            assert root.findChild(QQuickItem, "friendActionBar").y() + root.findChild(QQuickItem, "friendActionBar").height() == root.height()
+            open_content()
+            assert root.findChild(QQuickItem, "friendContentPreview").isVisible()
+            click(root.findChild(QQuickItem, "friendContentToggleButton"))
+            assert not root.property("contentExpanded")
         elif scenario == "visual_preview":
             account_label = root.findChild(QQuickItem, "friendCurrentAccount")
             greeting_label = root.findChild(QQuickItem, "friendPreviewGreeting")
@@ -171,7 +212,10 @@ def exercise(scenario):
             current_color = row.property("color")
             friends.model.setSelected(0, True)
             QTest.qWait(50)
-            assert row.property("color") == current_color, "checking a row must not paint it orange"
+            assert current_color.name() != "#f87c40", "locating a row must not paint it orange"
+            assert row.property("color").name() == "#eff2f5", "checking a row uses a neutral selection wash, not orange"
+            assert friends.model.record_at(0).selected is True
+            assert root.property("currentRow") == 0, "checking must preserve the located record"
             colors = {}
             for outcome, label in (("error", "执行异常"), ("unknown", "结果未知"), ("success", "已提交")):
                 friends.model.apply_event({"itemId": friends.model.record_at(0).item_id,
@@ -337,12 +381,21 @@ def exercise(scenario):
                 view.resize(width, 680)
                 table.setProperty("contentX", 0)
                 QTest.qWait(100)
-                for object_name in ("importFriendsButton", "friendRangeStart", "friendRangeEnd",
-                                    "selectFriendRangeButton", "globalFriendGreetingField", "startFriendsButton"):
+                open_content()
+                for object_name in ("importFriendsButton", "globalFriendGreetingField", "startFriendsButton"):
                     control = root.findChild(QQuickItem, object_name)
+                    assert control.isVisible(), object_name
                     position = control.mapToScene(QPoint(0, 0))
                     assert 0 <= position.x() and position.x() + control.width() <= width + 1, object_name
                     assert 0 <= position.y() and position.y() + control.height() <= 681, object_name
+                open_range()
+                for object_name in ("friendRangeStart", "friendRangeEnd", "selectFriendRangeButton"):
+                    control = root.findChild(QQuickItem, object_name)
+                    assert control.isVisible(), object_name
+                    position = control.mapToScene(QPoint(0, 0))
+                    assert 0 <= position.x() and position.x() + control.width() <= width + 1, object_name
+                    assert 0 <= position.y() and position.y() + control.height() <= 681, object_name
+                close_range()
                 start = root.findChild(QQuickItem, "startFriendsButton")
                 assert start.mapToScene(QPoint(0, 0)).x() + start.width() >= width - 25, "primary action must align to footer edge"
                 if os.environ.get("FUGE_FRIEND_SCREENSHOT"):

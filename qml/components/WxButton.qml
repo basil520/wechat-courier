@@ -20,7 +20,7 @@ Button {
     font.pixelSize: WxTheme.fontSizeNormal
     hoverEnabled: true
     opacity: enabled ? 1 : 0.45
-    readonly property color foreground: primary ? WxTheme.clPrimaryInk : danger ? WxTheme.clDanger : WxTheme.clTextPrimary
+    readonly property color foreground: !enabled ? WxTheme.clTextHint : primary ? WxTheme.clPrimaryInk : danger ? WxTheme.clDanger : WxTheme.clTextPrimary
     contentItem: RowLayout {
         spacing: 8
         WxIcon {
@@ -42,8 +42,8 @@ Button {
         }
     }
     background: Rectangle {
-        radius: 6
-        color: root.primary ? (root.down ? WxTheme.clPrimaryPress : root.hovered ? WxTheme.clPrimaryHover : WxTheme.clPrimary)
+        radius: WxTheme.radiusMedium
+        color: !root.enabled ? WxTheme.clPrimaryDisabled : root.primary ? (root.down ? WxTheme.clPrimaryPress : root.hovered ? WxTheme.clPrimaryHover : WxTheme.clPrimary)
             : root.down ? WxTheme.clBgSelected : root.hovered ? WxTheme.clBgHover
             : root.quiet ? "transparent" : WxTheme.clBgPrimary
         border.width: root.quiet && !root.visualFocus ? 0 : 1

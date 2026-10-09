@@ -136,16 +136,19 @@ Popup {
             spacing: 0
 
             Rectangle {
-                Layout.preferredWidth: 184
-                Layout.minimumWidth: 184
-                Layout.maximumWidth: 184
+                Layout.preferredWidth: 180
+                Layout.minimumWidth: 180
+                Layout.maximumWidth: 180
                 Layout.fillHeight: true
-                color: WxTheme.clPanelFill
-                border.color: WxTheme.clSurfaceBorder
+                color: WxTheme.clBgWindow
+                Rectangle { anchors.right: parent.right; width: 1; height: parent.height; color: WxTheme.clBorder }
                 ColumnLayout {
                     anchors.fill: parent
-                    anchors.margins: 12
-                    spacing: 4
+                    anchors.leftMargin: 12
+                    anchors.rightMargin: 12
+                    anchors.topMargin: 18
+                    anchors.bottomMargin: 18
+                    spacing: 6
                     Repeater {
                         model: ["消息群发", "自动发送好友申请", "自动化与恢复", "外观"]
                         WxButton {
@@ -155,24 +158,24 @@ Popup {
                             Accessible.name: root.appBackend && root.appBackend.task.acceptanceEnabled
                                 ? objectName : modelData
                             Layout.fillWidth: true
-                            implicitHeight: 38
+                            implicitHeight: 40
                             onClicked: root.sectionIndex = index
                             contentItem: Text {
                                 text: modelData
                                 color: root.sectionIndex === index ? WxTheme.clTextPrimary : WxTheme.clTextSecondary
                                 font.family: WxTheme.fontFamily
-                                font.pixelSize: WxTheme.fontSizeSmall
+                                font.pixelSize: WxTheme.fontSizeNormal
                                 font.bold: root.sectionIndex === index
                                 verticalAlignment: Text.AlignVCenter
                                 leftPadding: 10
                             }
                             background: Rectangle {
-                                color: root.sectionIndex === index ? WxTheme.clBgSelected
+                                color: root.sectionIndex === index ? WxTheme.clBgPrimary
                                     : parent.hovered ? WxTheme.clBgHover : "transparent"
                                 radius: WxTheme.radiusSmall
                                 Rectangle {
-                                    width: 3
-                                    height: parent.height - 12
+                                    width: 2
+                                    height: parent.height - 4
                                     anchors.left: parent.left
                                     anchors.verticalCenter: parent.verticalCenter
                                     color: WxTheme.clPrimary
@@ -508,8 +511,9 @@ Popup {
                             description: "拖动滑块或悬停滚轮调整，每格 5%"
                             RowLayout {
                                 WxSlider {
+                                    objectName: "settingsGlassOpacitySlider"
                                     Layout.preferredWidth: 210
-                                    from: 45
+                                    from: 5
                                     to: 90
                                     stepSize: 5
                                     wheelEnabled: true
@@ -633,8 +637,8 @@ Popup {
                 elide: Text.ElideRight
                 color: WxTheme.clTextPrimary
                 font.family: WxTheme.fontFamily
-                font.pixelSize: WxTheme.fontSizeSmall
-                font.bold: true
+                font.pixelSize: WxTheme.fontSizeNormal
+                font.weight: Font.Medium
             }
             Text {
                 width: parent.width
