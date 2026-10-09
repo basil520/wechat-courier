@@ -11,7 +11,7 @@ from unittest.mock import patch
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-CASES = ["collapsed", "inspector", "blocked_recovery", "retry", "unknown",
+CASES = ["step_flow", "step_flow_friend", "step_flow_preflight", "collapsed", "inspector", "blocked_recovery", "retry", "unknown",
          "cleanup", "restart", "notifications_message", "notifications_friend", "diagnostic_bounds"]
 
 
@@ -33,10 +33,12 @@ def exercise(case):
     with tempfile.TemporaryDirectory() as directory, patch(
         "app.controllers.time.monotonic", lambda: clock[0]
     ):
+        if case == "step_flow_preflight":
+            os.environ["WECHAT_COURIER_ACCEPTANCE"] = "1"
         backend, client = make_backend(Path(directory))
         backend.message.recipientsText = "Fixture Alice\nFixture Bob\nFixture Alice"
         backend.message.templateText = "Not sent: {name}"
-        friend = case == "notifications_friend"
+        friend = case in {"notifications_friend", "step_flow_friend", "step_flow_preflight"}
         if friend:
             client.helloReceived.emit({"capabilities": {"friendSubmitEnabled": True}})
             backend.friends.model.replace_records(load_friend_records([
@@ -137,7 +139,49 @@ ApplicationWindow {
             assert window.grabWindow().save(str(target / f"{name}.png"))
 
         try:
-            if case == "collapsed":
+            if case.startswith("step_flow"):
+                payload = start()
+                assert inside("taskStageBar").isVisible()
+                for i in range(4):
+                    inside(f"taskStage-{i}")
+                event(payload, step="add_friend_window_ready" if friend else "search_ready", outcome="success", errorCode="", done=0)
+                assert not monitor.property("stepsExpanded")
+                failure_step = "account_searched" if friend else "target_selected"
+                failure_index = 3 if friend else 2
+                event(payload, step=failure_step, outcome="unknown", recoverable=False)
+                assert monitor.property("stepsExpanded"), "Unknown must reveal the timeline"
+                steps = find("taskStepList")
+                assert steps.property("columns") == 1
+                first = find("taskStep-0").mapToScene(QPointF())
+                second = find("taskStep-1").mapToScene(QPointF())
+                assert first.x() == second.x() and second.y() > first.y()
+                assert find("taskStep-0").property("completed") is False
+                assert find("taskStep-1").property("completed") is True
+                assert find(f"taskStep-{failure_index}").property("stepState") == "unknown"
+                capture(f"{case}-unknown-wide")
+                click("taskStepsToggleButton")
+                event(payload, step=failure_step, outcome="unknown", recoverable=False)
+                assert not monitor.property("stepsExpanded"), "Duplicate failure must not reopen"
+                for width, height in [(744, 640), (1104, 780)]:
+                    window.resize(width, height)
+                    QTest.qWait(70)
+                    inside("taskStageBar")
+                    inside("taskPauseButton")
+                    inside("taskStopButton")
+                    capture(f"step-flow-{width}")
+                finish(payload)
+                payload = start()
+                final_step = "preflight_completed" if case == "step_flow_preflight" else "submit_verified" if friend else "send_verified"
+                final_index = 8 if case == "step_flow_friend" else 7
+                event(payload, step=final_step, outcome="success", errorCode="")
+                click("taskStepsToggleButton")
+                assert find(f"taskStep-{final_index}").property("completed") is True
+                node = find(f"taskStepNode-{final_index}")
+                expression = QQmlExpression(QQmlEngine.contextForObject(node), node, "border.width")
+                assert expression.evaluate()[0] == 0
+                capture("step-flow-success")
+
+            elif case == "collapsed":
                 assert monitor.property("stepsExpanded") is False, "Inspector must default closed"
                 assert monitor.property("logsExpanded") is False
                 assert not find("taskStatusScroll").isVisible()
@@ -170,14 +214,13 @@ ApplicationWindow {
                 assert queue.width() == monitor.width()
                 assert queue.height() < original_height
                 steps = find("taskStepList")
-                assert steps.property("columns") == 4
-                assert find("taskHealthSummary").width() == pytest.approx(240, abs=1)
+                assert steps.property("columns") == 1
                 first = inside("taskStepNode-0").mapToScene(QPointF())
                 second = inside("taskStepNode-1").mapToScene(QPointF())
                 fifth = inside("taskStepNode-4").mapToScene(QPointF())
-                assert first.y() == second.y() and second.x() > first.x()
+                assert second.y() > first.y() and second.x() == first.x()
                 assert fifth.y() > first.y()
-                assert find("taskStep-0").property("completed") is True
+                assert find("taskStep-0").property("completed") is False
                 assert find("taskStep-4").property("activeStep") is True
                 event(payload, step="composer_ready")
                 assert find("taskStep-4").property("failedStep") is True
@@ -185,7 +228,7 @@ ApplicationWindow {
                 window.setWidth(640)
                 window.setHeight(480)
                 QTest.qWait(60)
-                assert steps.property("columns") == 2
+                assert steps.property("columns") == 1
                 assert scroll.height() <= 160
                 assert scroll.property("contentHeight") > scroll.height()
                 health = find("taskHealthSummary")
@@ -231,7 +274,7 @@ ApplicationWindow {
                 calls = len([c for c in client.calls if c[1] == "wechat.inspect"])
                 click("taskDetectRecoveryButton")
                 assert len([c for c in client.calls if c[1] == "wechat.inspect"]) == calls + 1
-                assert monitor.property("stepsExpanded") is False
+                assert monitor.property("stepsExpanded") is True
                 capture("blocked-recovery-narrow")
 
             elif case == "diagnostic_bounds":
@@ -249,8 +292,9 @@ ApplicationWindow {
                 finish(payload, cleanup={"success": False, "reasonCode": "CLEANUP_FAILED", "detail": detail})
                 assert backend.task.riskStopItemId
                 assert backend.task.cleanupFailed and backend.task.recoveryHint
-                assert monitor.property("stepsExpanded") is False
+                assert monitor.property("stepsExpanded") is True
                 assert monitor.property("logsExpanded") is False
+                click("taskStepsToggleButton")
                 capture("long-diagnostics-repro")
                 outside_inspector("taskDetectRecoveryButton")
                 inside("taskStepsToggleButton")

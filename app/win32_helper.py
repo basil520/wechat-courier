@@ -437,6 +437,21 @@ def native_resize_inset(dpi: int) -> int:
     return user32.GetSystemMetrics(32) + user32.GetSystemMetrics(92)
 
 
+def native_qt_frame_margins(dpi: int, *, primary_screen: bool) -> tuple[int, int, int, int]:
+    """Match Qt Windows' AdjustWindowRect calculation for the captionless style."""
+    if not user32:
+        raise OSError("Windows frame metrics unavailable")
+    rect = wintypes.RECT()
+    # Qt uses AdjustWindowRectEx on a single screen, not resize-hit-test metrics.
+    if primary_screen:
+        adjusted = user32.AdjustWindowRectEx(ctypes.byref(rect), NATIVE_FRAME_STYLE_MASK, False, 0)
+    else:
+        adjusted = user32.AdjustWindowRectExForDpi(ctypes.byref(rect), NATIVE_FRAME_STYLE_MASK, False, 0, dpi)
+    if not adjusted:
+        raise OSError("Cannot determine Windows frame margins")
+    return abs(rect.left), abs(rect.top), abs(rect.right), abs(rect.bottom)
+
+
 def _client_metrics(hwnd_val: int) -> FramelessHitTestMetrics | None:
     if not user32:
         return None
@@ -519,7 +534,10 @@ def _install_window_hit_test(hwnd_val: int, native_frame: bool) -> bool:
             monitor = MONITORINFO(cbSize=ctypes.sizeof(MONITORINFO))
             if user32.GetMonitorInfoW(user32.MonitorFromWindow(hwnd, 2), ctypes.byref(monitor)):
                 info = ctypes.cast(lparam, ctypes.POINTER(MINMAXINFO)).contents
-                inset = native_resize_inset(round(_window_dpi_scale(hwnd) * 96))
+                # Qt caches our one-pixel frame, including while maximized.
+                # Using the system resize width here enlarges its Quick scene
+                # beyond the actual client area and clips the right edge.
+                inset = 1 if _GetWindowLongPtr(hwnd, GWL_STYLE) & WS_THICKFRAME else 0
                 info.ptMaxPosition.x = monitor.rcWork.left - monitor.rcMonitor.left - inset
                 info.ptMaxPosition.y = monitor.rcWork.top - monitor.rcMonitor.top - inset
                 info.ptMaxSize.x = monitor.rcWork.right - monitor.rcWork.left + 2 * inset
@@ -531,12 +549,8 @@ def _install_window_hit_test(hwnd_val: int, native_frame: bool) -> bool:
             return user32.CallWindowProcW(ctypes.c_void_p(previous_proc), hwnd, msg, wparam, -1)
         if native_frame and msg == WM_NCCALCSIZE and wparam:
             rect = ctypes.cast(lparam, ctypes.POINTER(wintypes.RECT)).contents
-            style = _GetWindowLongPtr(hwnd, GWL_STYLE)
             # One native pixel gives DWM a border without painting a caption.
-            inset = 1 if style & WS_THICKFRAME else 0
-            if style & WS_THICKFRAME and user32.IsZoomed(hwnd):
-                dpi = round(_window_dpi_scale(hwnd) * 96)
-                inset = native_resize_inset(dpi)
+            inset = 1 if _GetWindowLongPtr(hwnd, GWL_STYLE) & WS_THICKFRAME else 0
             rect.left += inset
             rect.top += inset
             rect.right -= inset

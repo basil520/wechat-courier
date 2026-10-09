@@ -21,6 +21,7 @@ from .agent.diagnostics import default_log_dir, redact_identifier
 from .agent.workflows import normalize_identity
 from .models import extract_greeting_name
 from .clocks import ElapsedClock
+from .task_steps import StepPresentation
 from .constants import (
     FRIEND_BATCH_LIMIT_DEFAULT,
     FRIEND_BATCH_LIMIT_MIN,
@@ -1054,6 +1055,7 @@ class TaskController(QObject):
     executionStateChanged = Signal()
     acceptanceStateChanged = Signal()
     elapsedChanged = Signal()
+    stepPresentationChanged = Signal()
 
     def __init__(
         self,
@@ -1073,6 +1075,7 @@ class TaskController(QObject):
         self._settings = settings
         self._items = TaskItemModel(self)
         self._logs = RuntimeLogModel(self)
+        self._step_presentation = StepPresentation()
         self._phase = "idle"
         self._active = False
         self._task_id = ""
@@ -1269,6 +1272,16 @@ class TaskController(QObject):
     @Property(str, notify=executionStateChanged)
     def currentOutcome(self):
         return self._current_outcome
+
+    @Property("QVariantMap", notify=stepPresentationChanged)
+    def stepPresentation(self):
+        return self._step_presentation.snapshot()
+
+    def _update_step_presentation(self, method, params):
+        if method == "agent.status" and self._phase == "paused":
+            return
+        if self._step_presentation.apply(method, params):
+            self.stepPresentationChanged.emit()
 
     @Property(str, notify=executionStateChanged)
     def currentDetail(self):
@@ -1488,6 +1501,8 @@ class TaskController(QObject):
 
     def _set_active(self, active: bool) -> None:
         if active != self._active:
+            if not active and self._step_presentation.finish("stopped" if self._phase == "stopping" else "done"):
+                self.stepPresentationChanged.emit()
             self._active = active
             self._message.set_fuzzy_search_locked(active)
             self._friends.set_batch_limit_locked(active)
@@ -1520,6 +1535,9 @@ class TaskController(QObject):
             self._set_error("没有可执行的数据")
             return False
         self._task_id = uuid.uuid4().hex
+        self._step_presentation.reset(kind, self._task_id, items,
+                                      preflight=kind == "friend_add" and options.get("submitFriendRequest") is False)
+        self.stepPresentationChanged.emit()
         self._set_kind(kind)
         self._done = 0
         self._total = len(items)
@@ -1745,6 +1763,7 @@ class TaskController(QObject):
             "timestamp": str(recovery.get("timestamp", "")),
         }
         self._items.apply_event(event)
+        self._update_step_presentation("task.event", event)
         self._logs.append_event(event)
         self._task_events.append(copy.deepcopy(event))
         self._non_retryable_item_ids.add(item_id)
@@ -1972,6 +1991,7 @@ class TaskController(QObject):
     @Slot(str, object)
     def _on_notification(self, method: str, params: dict[str, Any]) -> None:
         if method == "task.event" and params.get("taskId") == self._task_id:
+            self._update_step_presentation(method, params)
             self._waiting_remaining = 0.0
             params = dict(params)
             self._task_events.append(copy.deepcopy(params))
@@ -2049,6 +2069,8 @@ class TaskController(QObject):
                     },
                 )
         elif method == "task.finished" and params.get("taskId") == self._task_id:
+            if self._step_presentation.finish(str(params.get("outcome", ""))):
+                self.stepPresentationChanged.emit()
             self._task_events.append(copy.deepcopy(params))
             self._finished_result = copy.deepcopy(params)
             cleanup = params.get("cleanup")
@@ -2082,6 +2104,7 @@ class TaskController(QObject):
         elif method == "agent.status":
             status = str(params.get("status", ""))
             if self._active and params.get("taskId") == self._task_id:
+                self._update_step_presentation(method, params)
                 if status == "waiting" and self._phase == "running":
                     self._waiting_remaining = max(0.0, float(params.get("remaining", 0)))
                     self.executionStateChanged.emit()

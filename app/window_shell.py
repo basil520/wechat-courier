@@ -128,9 +128,9 @@ class WindowShellController(QObject):
                 if self._native and isinstance(window, QWindow):
                     # Qt's Windows platform reads this before creating the HWND.
                     # Match its cached margins to our one-pixel non-client border.
-                    inset = wh.native_resize_inset(round(window.devicePixelRatio() * 96))
-                    margin = 1 - inset
-                    window.setProperty("_q_windowsCustomMargins", QMargins(margin, margin, margin, margin))
+                    margins = wh.native_qt_frame_margins(round(window.devicePixelRatio() * 96),
+                        primary_screen=len(QGuiApplication.screens()) == 1)
+                    window.setProperty("_q_windowsCustomMargins", QMargins(*(1 - value for value in margins)))
             hwnd = int(window.winId())
             if self._hwnd == hwnd:
                 return True

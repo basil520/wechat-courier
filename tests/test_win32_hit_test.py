@@ -106,6 +106,22 @@ def test_native_hook_keeps_qml_buttons_client_and_releases_on_destroy(monkeypatc
 
 
 @pytest.mark.skipif(wh.WNDPROC is None, reason="Windows callback ABI")
+def test_native_cached_margins_match_qt_adjustment_not_resize_metrics(monkeypatch):
+    calls = []
+    def adjust(pointer, style, menu, extended, *dpi):
+        calls.append(dpi)
+        rect = ctypes.cast(pointer, ctypes.POINTER(wh.wintypes.RECT)).contents
+        rect.left = rect.top = -8 if not dpi else -12
+        rect.right = rect.bottom = 8 if not dpi else 12
+        return True
+    monkeypatch.setattr(wh, "user32", SimpleNamespace(
+        AdjustWindowRectEx=adjust, AdjustWindowRectExForDpi=adjust))
+    assert wh.native_qt_frame_margins(120, primary_screen=True) == (8, 8, 8, 8)
+    assert wh.native_qt_frame_margins(144, primary_screen=False) == (12, 12, 12, 12)
+    assert calls == [(), (144,)]
+
+
+@pytest.mark.skipif(wh.WNDPROC is None, reason="Windows callback ABI")
 def test_native_frame_clipping_and_maximize_respect_work_area(monkeypatch):
     zoomed = False
     caption = wh.WS_THICKFRAME
@@ -130,17 +146,17 @@ def test_native_frame_clipping_and_maximize_respect_work_area(monkeypatch):
     callback(123, wh.WM_NCCALCSIZE, 1, ctypes.addressof(rect))
     assert (rect.left, rect.top, rect.right, rect.bottom) == (1, 1, 959, 679)
     zoomed = True
-    rect = wh.wintypes.RECT(-12, -12, 1932, 1052)
+    rect = wh.wintypes.RECT(-1, -1, 1921, 1041)
     callback(123, wh.WM_NCCALCSIZE, 1, ctypes.addressof(rect))
     assert (rect.left, rect.top, rect.right, rect.bottom) == (0, 0, 1920, 1040)
+    info = wh.MINMAXINFO()
+    callback(123, wh.WM_GETMINMAXINFO, 0, ctypes.addressof(info))
+    assert (info.ptMaxPosition.x, info.ptMaxPosition.y) == (-1, 39)
+    assert (info.ptMaxSize.x, info.ptMaxSize.y) == (1922, 1042)
     caption = 0
     rect = wh.wintypes.RECT(0, 0, 1920, 1080)
     callback(123, wh.WM_NCCALCSIZE, 1, ctypes.addressof(rect))
     assert (rect.left, rect.top, rect.right, rect.bottom) == (0, 0, 1920, 1080)
-    info = wh.MINMAXINFO()
-    callback(123, wh.WM_GETMINMAXINFO, 0, ctypes.addressof(info))
-    assert (info.ptMaxPosition.x, info.ptMaxPosition.y) == (-12, 28)
-    assert (info.ptMaxSize.x, info.ptMaxSize.y) == (1944, 1064)
     count = len(forwarded)
     callback(123, wh.WM_NCPAINT, 0, 0)
     assert len(forwarded) == count

@@ -12,6 +12,15 @@ Item {
     property string taskKind: "message_send"
     property bool logsExpanded: false
     property bool stepsExpanded: false
+    property string displayedTaskId: ""
+    property string revealedAnomaly: ""
+    readonly property var presentation: taskBackend && taskBackend.stepPresentation !== undefined ? taskBackend.stepPresentation : ({})
+    readonly property string displayStepCode: presentation.itemId ? presentation.stepCode : taskBackend ? taskBackend.currentStepCode : ""
+    readonly property string displayTarget: presentation.target || ""
+    readonly property string displayState: stateFor(displayStepCode)
+    readonly property var stages: taskKind === "message_send"
+        ? [["准备", 0, 1], ["定位", 2, 3], ["编写", 4, 5], ["发送", 6, 7]]
+        : [["准备", 0, 1], ["查找", 2, 3], ["核对", 4, 6], [friendPreflightMode ? "预检" : "提交", 7, steps.length - 1]]
     signal requestEdit()
     readonly property bool friendPreflightMode: taskKind === "friend_add"
         && taskBackend && taskBackend.acceptanceEnabled
@@ -26,28 +35,29 @@ Item {
         || !!(taskBackend && taskBackend.recoveryHint.length > 0)
     // Diagnostic text has its own viewport; long errors cannot consume action space.
     readonly property real diagnosticBudget: Math.max(0, height - pageHeader.height - summary.height
-        - (recoverySurface.visible ? recoverySurface.height : 0) - taskFooter.height - 40 - 40)
+        - (recoverySurface.visible ? recoverySurface.height : 0) - taskFooter.height - stageBar.height
+        - (height < 500 ? 0 : 40))
     // Share spare height between drawers without displacing safety actions or the footer.
     readonly property real drawerBudget: Math.max(0, height - pageHeader.height - summary.height
         - (diagnosticScroll.visible ? diagnosticScroll.height : 0)
-        - (recoverySurface.visible ? recoverySurface.height : 0) - taskFooter.height - 40 - 70)
+        - (recoverySurface.visible ? recoverySurface.height : 0) - taskFooter.height - stageBar.height - 70)
     readonly property var messageSteps: [
-        ["window_bound", "已绑定微信窗口"], ["search_ready", "搜索入口已就绪"],
-        ["target_selected", "已选择目标"], ["target_verified", "目标校验通过"],
-        ["composer_ready", "输入框已就绪"], ["content_inserted", "内容已写入"],
-        ["send_triggered", "已触发发送"], ["send_verified", "发送结果已确认"]
+        ["window_bound", "绑定微信窗口"], ["search_ready", "准备搜索入口"],
+        ["target_selected", "选择目标"], ["target_verified", "核对目标"],
+        ["composer_ready", "准备输入框"], ["content_inserted", "写入内容"],
+        ["send_triggered", "触发发送"], ["send_verified", "确认发送结果"]
     ]
     readonly property var friendSteps: friendPreflightMode ? [
-        ["window_bound", "已绑定微信窗口"], ["add_friend_window_ready", "添加好友窗口已就绪"],
-        ["account_inserted", "账号已写入"], ["account_searched", "已搜索账号"],
-        ["profile_verified", "资料核对通过"], ["request_form_ready", "申请窗口已就绪"],
-        ["fields_verified", "申请内容已核对"], ["preflight_completed", "表单预检已完成"]
+        ["window_bound", "绑定微信窗口"], ["add_friend_window_ready", "准备添加好友窗口"],
+        ["account_inserted", "写入账号"], ["account_searched", "搜索账号"],
+        ["profile_verified", "核对资料"], ["request_form_ready", "准备申请窗口"],
+        ["fields_verified", "核对申请内容"], ["preflight_completed", "完成表单预检"]
     ] : [
-        ["window_bound", "已绑定微信窗口"], ["add_friend_window_ready", "添加好友窗口已就绪"],
-        ["account_inserted", "账号已写入"], ["account_searched", "已搜索账号"],
-        ["profile_verified", "资料核对通过"], ["request_form_ready", "申请窗口已就绪"],
-        ["fields_verified", "申请内容已核对"], ["submit_triggered", "已点击确定"],
-        ["submit_verified", "提交结果已确认"]
+        ["window_bound", "绑定微信窗口"], ["add_friend_window_ready", "准备添加好友窗口"],
+        ["account_inserted", "写入账号"], ["account_searched", "搜索账号"],
+        ["profile_verified", "核对资料"], ["request_form_ready", "准备申请窗口"],
+        ["fields_verified", "核对申请内容"], ["submit_triggered", "点击确定"],
+        ["submit_verified", "确认提交结果"]
     ]
     readonly property var steps: taskKind === "message_send" ? messageSteps : friendSteps
 
@@ -56,6 +66,51 @@ Item {
             if (steps[i][0] === code) return i
         }
         return -1
+    }
+
+    function stateFor(code) {
+        if (presentation.itemId && presentation.states) return presentation.states[code] || "pending"
+        return taskBackend && code === taskBackend.currentStepCode ? taskBackend.currentOutcome : "pending"
+    }
+    function stateLabel(state) {
+        return state === "success" ? "已完成" : state === "error" ? "失败"
+            : state === "unknown" ? "结果未知" : state === "visited" ? "待确认"
+            : state === "stopped" ? "已停止" : state === "working"
+                ? (taskBackend && taskBackend.phase === "paused" ? "已暂停" : "进行中") : "未开始"
+    }
+    function stateColor(state) {
+        return state === "success" ? WxTheme.clSuccessText : state === "error" ? WxTheme.clDangerNew
+            : state === "unknown" || state === "visited" ? WxTheme.clWarningText
+            : state === "working" ? WxTheme.clPrimary : WxTheme.clTextHint
+    }
+    function stageState(stage) {
+        var complete = true
+        var priority = ["error", "unknown", "working", "stopped", "visited"]
+        for (var p = 0; p < priority.length; ++p)
+            for (var i = stage[1]; i <= stage[2]; ++i)
+                if (stateFor(steps[i][0]) === priority[p]) return priority[p]
+        for (var j = stage[1]; j <= stage[2]; ++j)
+            complete = complete && stateFor(steps[j][0]) === "success"
+        return complete ? "success" : "pending"
+    }
+    function syncPresentation() {
+        var taskId = presentation.taskId || ""
+        if (taskId !== displayedTaskId) {
+            displayedTaskId = taskId
+            revealedAnomaly = ""
+            stepsExpanded = false
+        }
+        if (displayState !== "error" && displayState !== "unknown") return
+        var token = taskId + "/" + (presentation.itemId || "") + "/" + displayStepCode + "/" + (presentation.errorCode || "")
+        if (token === revealedAnomaly) return
+        revealedAnomaly = token
+        stepsExpanded = true
+        Qt.callLater(function() {
+            var item = detailSteps.itemAt(root.stepIndex(root.displayStepCode))
+            if (item && statusScroll.contentItem)
+                statusScroll.contentItem.contentY = Math.max(0, Math.min(item.y,
+                    statusScroll.contentHeight - statusScroll.availableHeight))
+        })
     }
 
     function locateRiskStop() {
@@ -72,9 +127,11 @@ Item {
     Connections {
         target: root.taskBackend
         ignoreUnknownSignals: true
-        function onExecutionStateChanged() { root.locateRiskStop() }
+        function onExecutionStateChanged() { root.locateRiskStop(); root.syncPresentation() }
+        function onStepPresentationChanged() { root.syncPresentation() }
+        function onCurrentStepChanged() { root.syncPresentation() }
     }
-    Component.onCompleted: locateRiskStop()
+    Component.onCompleted: { locateRiskStop(); syncPresentation() }
 
     Rectangle { anchors.fill: parent; color: WxTheme.clBgPrimary }
     ColumnLayout {
@@ -453,19 +510,45 @@ Item {
             Rectangle {
                 objectName: "taskStatusSidebar"
                 Layout.fillWidth: true
-                Layout.preferredHeight: 40 + runtimeLogList.Layout.preferredHeight + statusScroll.Layout.preferredHeight
+                Layout.preferredHeight: stageBar.height + runtimeLogList.Layout.preferredHeight + statusScroll.Layout.preferredHeight
                 color: WxTheme.clBgSecondary
                 ColumnLayout {
                     anchors.fill: parent; spacing: 0
                     Rectangle {
-                        Layout.fillWidth: true; Layout.preferredHeight: 40
+                        id: stageBar
+                        objectName: "taskStageBar"
+                        Layout.fillWidth: true; Layout.preferredHeight: root.width >= 1000 ? 80 : 104
                         color: WxTheme.clBgSecondary; border.color: WxTheme.clSurfaceBorder
+                        ColumnLayout {
+                            anchors.fill: parent; anchors.leftMargin: 24; anchors.rightMargin: 24
+                            anchors.topMargin: 8; anchors.bottomMargin: 8; spacing: 4
+                            Text {
+                                visible: root.width < 1000
+                                Layout.fillWidth: true; Layout.preferredHeight: 20; Layout.minimumWidth: 0
+                                text: root.displayTarget || "等待处理项目"; textFormat: Text.PlainText
+                                color: WxTheme.clTextPrimary; elide: Text.ElideRight
+                                font.family: WxTheme.fontFamily; font.pixelSize: WxTheme.fontSizeNormal
+                            }
                         RowLayout {
-                            anchors.fill: parent; anchors.leftMargin: 16; anchors.rightMargin: 16; spacing: 8
+                            Layout.fillWidth: true; Layout.preferredHeight: 36; spacing: 8
+                            Text {
+                                id: currentAction
+                                objectName: "taskCurrentAction"
+                                Layout.fillWidth: true; Layout.minimumWidth: 0
+                                text: (root.width >= 1000 && root.displayTarget ? root.displayTarget + " · " : "")
+                                    + (root.stepIndex(root.displayStepCode) >= 0 ? root.steps[root.stepIndex(root.displayStepCode)][1] : "等待处理")
+                                    + (root.displayStepCode ? " · " + root.stateLabel(root.displayState) : "")
+                                textFormat: Text.PlainText; elide: Text.ElideRight
+                                color: root.displayState === "error" || root.displayState === "unknown" ? root.stateColor(root.displayState) : WxTheme.clTextPrimary
+                                font.family: WxTheme.fontFamily; font.pixelSize: WxTheme.fontSizeNormal
+                                ToolTip.visible: actionHover.hovered && truncated
+                                ToolTip.text: text + (root.presentation.detail ? "\n" + root.presentation.detail : "")
+                                HoverHandler { id: actionHover }
+                            }
                             WxButton {
                                 objectName: "taskStepsToggleButton"
                                 Accessible.name: "当前步骤"
-                                text: "当前步骤"; iconName: "check"; quiet: true
+                                text: "步骤"; iconName: "arrow_down"; quiet: true
                                 font.pixelSize: WxTheme.fontSizeSmall
                                 checkable: true; checked: root.stepsExpanded
                                 onClicked: root.stepsExpanded = !root.stepsExpanded
@@ -479,7 +562,6 @@ Item {
                                 onClicked: root.logsExpanded = !root.logsExpanded
                             }
                             Text { text: String(runtimeLogList.count); textFormat: Text.PlainText; color: WxTheme.clTextSecondary; font.family: WxTheme.fontFamily; font.pixelSize: WxTheme.fontSizeSmall }
-                            Item { Layout.fillWidth: true; Layout.minimumWidth: 0 }
                             WxButton {
                                 objectName: "taskExportDiagnosticsButton"
                                 Accessible.name: "导出脱敏诊断包"
@@ -493,6 +575,46 @@ Item {
                                 iconName: "export"; tooltipText: "导出任务结果"; quiet: true
                                 enabled: !!root.taskBackend
                                 onClicked: if (root.taskBackend) exportDialog.open()
+                            }
+                        }
+                            RowLayout {
+                                Layout.fillWidth: true; Layout.preferredHeight: 24; spacing: 12
+                                Repeater {
+                                    model: root.stages
+                                    delegate: RowLayout {
+                                        required property int index
+                                        required property var modelData
+                                        objectName: "taskStage-" + index
+                                        readonly property string stageStatus: root.stageState(modelData)
+                                        Layout.fillWidth: true; Layout.minimumWidth: 0; spacing: 8
+                                        Rectangle {
+                                            Layout.preferredWidth: 20; Layout.preferredHeight: 20; radius: 10
+                                            color: "transparent"
+                                            border.width: stageStatus === "success" || stageStatus === "error" ? 0 : 1
+                                            border.color: root.stateColor(stageStatus)
+                                            WxIcon {
+                                                anchors.centerIn: parent; iconSize: 18; hoverScale: false
+                                                visible: stageStatus === "success" || stageStatus === "error"
+                                                iconSource: "../icons/" + (stageStatus === "success" ? "check" : "close") + ".svg"
+                                                iconColor: root.stateColor(stageStatus)
+                                            }
+                                            Text {
+                                                anchors.centerIn: parent; visible: stageStatus !== "success" && stageStatus !== "error"
+                                                text: stageStatus === "unknown" ? "?" : String(index + 1)
+                                                color: root.stateColor(stageStatus); font.family: WxTheme.fontFamily; font.pixelSize: 12
+                                            }
+                                        }
+                                        Text {
+                                            text: modelData[0]; textFormat: Text.PlainText
+                                            color: stageStatus === "pending" ? WxTheme.clTextHint : WxTheme.clTextPrimary
+                                            font.family: WxTheme.fontFamily; font.pixelSize: WxTheme.fontSizeSmall
+                                        }
+                                        Rectangle {
+                                            Layout.fillWidth: true; Layout.minimumWidth: 0; Layout.preferredHeight: 1
+                                            visible: index < 3; color: stageStatus === "success" ? WxTheme.clSuccessText : WxTheme.clSurfaceBorder
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -555,60 +677,84 @@ Item {
                                 font.family: WxTheme.fontFamily; font.pixelSize: WxTheme.fontSizeNormal; font.bold: true
                                 elide: Text.ElideRight
                             }
-                            GridLayout {
+                            ColumnLayout {
                                 Layout.fillWidth: true; Layout.minimumWidth: 0
-                                columns: root.width >= 1000 ? 2 : 1
-                                columnSpacing: 24; rowSpacing: 12
-                                GridView {
+                                spacing: 16
+                                ColumnLayout {
                                     id: stepList
                                     objectName: "taskStepList"
-                                    readonly property int columns: root.width >= 1000 ? 4 : root.width >= 520 ? 2 : 1
+                                    readonly property int columns: 1
                                     Layout.fillWidth: true; Layout.minimumWidth: 0
-                                    Layout.preferredHeight: Math.ceil(root.steps.length / columns) * cellHeight
-                                    cellWidth: width / columns; cellHeight: 28
-                                    interactive: false; model: root.steps
-                                    delegate: Item {
+                                    spacing: 0
+                                    Repeater {
+                                      id: detailSteps
+                                      model: root.steps
+                                      delegate: Item {
+                                        id: stepRow
                                         required property int index
                                         required property var modelData
                                         objectName: "taskStep-" + index
-                                        width: stepList.cellWidth; height: stepList.cellHeight
-                                        readonly property int activeIndex: root.stepIndex(root.taskBackend ? root.taskBackend.currentStepCode : "")
-                                        readonly property bool completed: activeIndex >= 0 && (index < activeIndex
-                                            || (index === activeIndex && root.taskBackend && root.taskBackend.currentOutcome === "success"))
-                                        readonly property bool activeStep: index === activeIndex
-                                        readonly property bool failedStep: activeStep && root.taskBackend
-                                            && (root.taskBackend.currentOutcome === "error" || root.taskBackend.currentOutcome === "unknown")
+                                        Layout.fillWidth: true
+                                        Layout.preferredHeight: 40 + (stepError.visible ? stepError.implicitHeight + 8 : 0)
+                                        readonly property string stepState: root.stateFor(modelData[0])
+                                        readonly property bool completed: stepState === "success"
+                                        readonly property bool activeStep: modelData[0] === root.displayStepCode
+                                        readonly property bool failedStep: stepState === "error"
                                         Rectangle {
                                             objectName: "taskStepConnector-" + index
-                                            x: 5; y: stepNode.y + stepNode.height / 2; width: 1
-                                            height: (index + 1) % stepList.columns === 0 ? stepList.cellHeight : 0
-                                            visible: false
+                                            x: 10; y: 30; width: 1; height: parent.height - 18
+                                            visible: index < root.steps.length - 1
                                             color: completed ? WxTheme.clSuccessText : WxTheme.clSurfaceBorder
                                         }
                                         Rectangle {
                                             id: stepNode
                                             objectName: "taskStepNode-" + index
-                                            x: 0; y: 8; width: 11; height: 11; radius: 6
-                                            color: completed ? WxTheme.clSuccessText : failedStep ? WxTheme.clDangerNew : activeStep ? WxTheme.clPrimary : WxTheme.clBgSecondary
-                                            border.width: activeStep || !completed ? 2 : 0
-                                            border.color: failedStep ? WxTheme.clDangerNew : activeStep ? WxTheme.clPrimary : WxTheme.clTextHint
+                                            x: 0; y: 10; width: 20; height: 20; radius: 10
+                                            color: "transparent"
+                                            border.width: completed || failedStep ? 0 : 1
+                                            border.color: root.stateColor(stepRow.stepState)
+                                            WxIcon {
+                                                anchors.centerIn: parent; iconSize: 20; hoverScale: false
+                                                visible: stepRow.completed || stepRow.failedStep
+                                                iconSource: "../icons/" + (stepRow.completed ? "check" : "close") + ".svg"
+                                                iconColor: root.stateColor(stepRow.stepState)
+                                            }
+                                            Text {
+                                                anchors.centerIn: parent; visible: !stepRow.completed && !stepRow.failedStep
+                                                text: stepRow.stepState === "unknown" ? "?" : String(stepRow.index + 1)
+                                                color: root.stateColor(stepRow.stepState); font.family: WxTheme.fontFamily; font.pixelSize: 12
+                                            }
+                                        }
+                                        RowLayout {
+                                            anchors.left: parent.left; anchors.leftMargin: 32; anchors.right: parent.right
+                                            height: 40; spacing: 16
+                                            Text {
+                                                Layout.fillWidth: true; Layout.minimumWidth: 0
+                                                text: stepRow.modelData[1]; textFormat: Text.PlainText; elide: Text.ElideRight
+                                                color: stepRow.stepState === "pending" ? WxTheme.clTextHint : WxTheme.clTextPrimary
+                                                font.family: WxTheme.fontFamily; font.pixelSize: WxTheme.fontSizeNormal
+                                                font.bold: stepRow.activeStep
+                                            }
+                                            Text {
+                                                text: root.stateLabel(stepRow.stepState); textFormat: Text.PlainText
+                                                color: root.stateColor(stepRow.stepState)
+                                                font.family: WxTheme.fontFamily; font.pixelSize: WxTheme.fontSizeSmall
+                                            }
                                         }
                                         Text {
-                                            anchors.left: parent.left; anchors.leftMargin: 20; anchors.verticalCenter: parent.verticalCenter; anchors.right: parent.right; anchors.rightMargin: 16
-                                            text: failedStep ? root.taskBackend.currentStepLabel : modelData[1]
-                                            textFormat: Text.PlainText
-                                            Accessible.role: Accessible.StaticText; Accessible.name: text
-                                            elide: Text.ElideRight
-                                            maximumLineCount: 1
-                                            color: failedStep ? WxTheme.clDangerNew : activeStep || completed ? WxTheme.clTextPrimary : WxTheme.clTextHint
-                                            font.family: WxTheme.fontFamily; font.pixelSize: WxTheme.fontSizeSmall; font.bold: activeStep
+                                            id: stepError
+                                            anchors.left: parent.left; anchors.leftMargin: 32; anchors.right: parent.right; y: 40
+                                            visible: stepRow.activeStep && (stepRow.failedStep || stepRow.stepState === "unknown") && !!root.presentation.detail
+                                            text: visible ? root.presentation.detail : ""; textFormat: Text.PlainText; wrapMode: Text.Wrap
+                                            color: root.stateColor(stepRow.stepState)
+                                            font.family: WxTheme.fontFamily; font.pixelSize: WxTheme.fontSizeSmall
                                         }
+                                      }
                                     }
                                 }
                                 GridLayout {
                                     objectName: "taskHealthSummary"
-                                    Layout.fillWidth: root.width < 1000; Layout.minimumWidth: 0
-                                    Layout.preferredWidth: root.width >= 1000 ? 240 : -1
+                                    Layout.fillWidth: true; Layout.minimumWidth: 0
                                     Layout.alignment: Qt.AlignTop
                                     columns: 2; columnSpacing: 8; rowSpacing: 8
                                     Text { text: "Agent 进程"; textFormat: Text.PlainText; color: WxTheme.clTextSecondary; font.family: WxTheme.fontFamily; font.pixelSize: WxTheme.fontSizeSmall }
