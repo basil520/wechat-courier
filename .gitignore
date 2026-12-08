@@ -20,6 +20,7 @@ EOF
 
 docs/
 scratch/
+prototypes/
 /dist/
 /comtypes_gen/
 /artifacts/
